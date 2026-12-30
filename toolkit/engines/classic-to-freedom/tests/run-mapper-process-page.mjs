@@ -166,6 +166,9 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
     () => { const md = renderVerify(steps, checklistOpts(manifest({ processPage: { stepsResolved: true, steps: [STEP,
         { ...STEP, process: "UsrReturnProcess", element: "CheckReturn", caption: null, consent: "declined" }, { ...STEP, process: "UsrAuditProcess", element: "Audit", caption: null, resultBranches: true }] } })), built()).markdown;
       return /⚠ verify.*not re-pointed \(declined\)/.test(rowOf(md, "`UsrReturnProcess`")) && /⚠ verify.*manual — the process branches/.test(rowOf(md, "`UsrAuditProcess`")); });
+  check("process page: a completing button that closes the page is ❌ — it asks about unsaved changes instead of completing the step",
+    () => /❌ MISSING.*crt\.ClosePageRequest.*asks about unsaved changes.*declare no request \|/.test(rowOf(verify(built({ cancelRequest: "crt.ClosePageRequest" })), "[process button] Cancel")),
+    () => rowOf(verify(built({ cancelRequest: "crt.ClosePageRequest" })), "[process button] Cancel"));
   check("process page: a completing button that declares a request the process designer does not accept is ❌",
     () => /❌ MISSING.*does not accept on a completing button/.test(rowOf(verify(built({ cancelRequest: "usr.CustomRequest" })), "[process button] Cancel")));
   check("process page: a hidden exit is not a way out",
@@ -319,7 +322,7 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
     { process: "UsrReturnProcess", element: "CheckReturn", consent: "approved", buttons: [{ tag: "ClosePage", performClosePage: true }] }] } };
   const twoRun = runMigration(manifest(twoSteps, closePage));
   const twoBuilt = (validates) => ({ pages: { main: { viewConfig: [{ name: "SaveButton", type: "crt.Button", clicked: { request: "crt.SaveRecordRequest" } },
-    { name: CANCEL, type: "crt.Button", clicked: { request: "crt.ClosePageRequest" } }, { name: "BackButton", type: "crt.Button", clicked: { request: "crt.ClosePageRequest" } }] } },
+    { name: CANCEL, type: "crt.Button" }, { name: "BackButton", type: "crt.Button", clicked: { request: "crt.ClosePageRequest" } }] } },
     processSteps: [{ ...STEP, page: "P", active: true, buttons: [{ name: "SaveButton", validate: true }, { name: CANCEL, validate: validates[0] }] },
       { process: "UsrReturnProcess", element: "CheckReturn", page: "P", active: true, buttons: [{ name: "SaveButton", validate: true }, { name: CANCEL, validate: validates[1] }] }] });
   const twoRow = (v) => rowOf(renderVerify(twoRun, checklistOpts(manifest(twoSteps, closePage)), twoBuilt(v)).markdown, "[process button] Cancel");
@@ -343,6 +346,92 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
     { process: "UsrReturnProcess", element: "CheckReturn", consent: "approved", buttons: [{ tag: "ClosePage", performClosePage: true }] }] } };
   check("process page: a per-step button that completes in every step is planned with no `clicked` request",
     () => /`Button-340d4888d1c244b4b1096eb51e8072f2` with no `clicked` request; selected as completing only in the steps/.test(runMigration(manifest(bothComplete, closePage)).plan));
+  // One tag completes the first step and only closes the page in the second: two buttons, whichever step comes first.
+  const mixedSteps = [{ ...STEP, buttons: [{ tag: "ClosePage", performClosePage: true }] },
+    { process: "UsrReturnProcess", element: "CheckReturn", consent: "approved", buttons: [{ tag: "ClosePage", performClosePage: false }] }];
+  const shown = (payload, name, visible) => ({ ...payload, pages: { main: { viewConfig: payload.pages.main.viewConfig.map((n) => (n.name === name ? { ...n, visible } : n)) } } });
+  const mixed = (steps, request, visible = "$PageParameters.UsrCanComplete") => {
+    const m = manifest({ processPage: { stepsResolved: true, steps } }, closePage), mixedRun = runMigration(m);
+    const processSteps = steps.map((s) => ({ process: s.process, element: s.element, page: "P", active: true,
+      buttons: [{ name: "SaveButton", validate: true }, ...(s.process === STEP.process ? [{ name: CANCEL, validate: false }] : [])] }));
+    return { plan: rowOf(mixedRun.plan, `(\`${CANCEL}\`)`), element: mixedRun.changeSet.tableElements.find((e) => e.classic === CANCEL),
+      row: rowOf(renderVerify(mixedRun, checklistOpts(m), { ...shown(built({ cancelRequest: request }), CANCEL, visible), processSteps }).markdown, "[process button] Cancel") };
+  };
+  const mixedOrders = [mixedSteps, mixedSteps.toReversed()];
+  check("process page: a button that completes one step and only closes the page in another is planned as two buttons",
+    () => mixedOrders.map((s) => mixed(s)).every((r) => /with no `clicked` request; selected as completing only in the steps.*separate button closes the page: the page's exit \(`BackButton` \/ `CloseButton` with `crt.ClosePageRequest`\).*does nothing there, so hide it in those steps by a page parameter the process sets/.test(r.plan)
+      && r.element.request === null && r.element.process === PROCESS_BEHAVIOUR.COMPLETE_NO_SAVE),
+    () => mixedOrders.map((s) => mixed(s)));
+  check("process page: such a button passes with no request and is ❌ with the close request, which the page's exit sends",
+    () => mixedOrders.every((s) => /✅ Done/.test(mixed(s).row) && /❌ MISSING.*the page's exit button closes it/.test(mixed(s, "crt.ClosePageRequest").row)),
+    () => mixedOrders.map((s) => [mixed(s).row, mixed(s, "crt.ClosePageRequest").row]));
+  check("process page: such a button shown in every step stays open: it does nothing where Classic closed the page",
+    () => mixedOrders.every((s) => /⚠ verify.*is shown in every step, and in .CheckReturn. it does nothing/.test(mixed(s, undefined, true).row)),
+    () => mixedOrders.map((s) => mixed(s, undefined, true).row));
+  // The Freedom template's own Close and Save in such a role: Close is changed, Save gives way to a button of the page's own.
+  const keptTemplateClose = PAGE.replace(/,\s*\{\s*"operation": "remove",\s*"name": "Button-3a8ac667899d4aa68021a07eb1c7c49c"\s*\}/, "");
+  const routedSave = PAGE.replace('"bindTo": "onSaveButtonClick"', '"bindTo": "onProcessActionButtonClick"');
+  const templateButton = (page, tag, entries, buttons, stepButtons) => {
+    const steps = entries.map((e, i) => ({ ...STEP, element: `Check${i}`, buttons: [{ tag, ...e }] }));
+    const m = manifest({ processPage: { stepsResolved: true, steps } }, page), r = runMigration(m);
+    const processSteps = steps.map((s, i) => ({ process: s.process, element: s.element, page: "P", active: true, buttons: [...stepButtons[i], { name: CANCEL, validate: false }] }));
+    const viewConfig = [...buttons, { name: CANCEL, type: "crt.Button" }, { name: "BackButton", type: "crt.Button", clicked: { request: "crt.ClosePageRequest" } }];
+    const button = r.processPage.buttons.find((b) => b.tag === tag);
+    return { button, plan: r.plan, line: rowOf(r.plan, `(\`${button.classic}\`)`), elements: r.changeSet.tableElements.filter((e) => e.classic === button.classic).map((e) => `${e.element}:${e.request}`),
+      md: renderVerify(r, checklistOpts(m), { pages: { main: { viewConfig } }, processSteps }).markdown };
+  };
+  const TEMPLATE_SAVE = { name: "SaveButton", type: "crt.Button", clicked: { request: "crt.SaveRecordRequest" } };
+  const COMPLETES = { performClosePage: true }, SAVES = { performClosePage: true, performSaveData: true }, CLOSES = { performClosePage: false };
+  const closing = (entries, over) => templateButton(keptTemplateClose, "ClosePage", entries, [TEMPLATE_SAVE, { name: "CloseButton", type: "crt.Button", visible: "$PageParameters.UsrCanComplete", ...over }],
+    entries.map((e) => [{ name: "SaveButton", validate: true }, ...(e.performClosePage ? [{ name: "CloseButton", validate: false }] : [])]));
+  const closeOrders = [[COMPLETES], [COMPLETES, CLOSES], [CLOSES, COMPLETES]];
+  const closeRow = (entries, over) => rowOf(closing(entries, over).md, "→ `CloseButton`");
+  check("process page: a Classic template Close that ends a step is the template's CloseButton without its request and its `visible`; only BackButton is the exit",
+    () => closeOrders.every((e) => /`CloseButton` with no `clicked` request.*remove its own `crt.ClosePageRequest`, and replace its `visible`/.test(closing(e).line)
+      && /leaves the step open \(the template's `BackButton` with/.test(closing(e).plan)
+      && !/`BackButton` \/ `CloseButton`/.test(closing(e).plan) && /✅ Done/.test(closeRow(e))
+      && /✅ Done.*BackButton/.test(rowOf(closing(e).md, "keeps a completing button and an exit"))),
+    () => closeOrders.map((e) => [closing(e).line, closeRow(e), rowOf(closing(e).md, "keeps a completing button and an exit")]));
+  check("process page: that CloseButton is ❌ while it keeps the template's request, or the template's `visible` that hides it once a field is changed",
+    () => closeOrders.every((e) => /❌ MISSING.*asks about unsaved changes/.test(closeRow(e, { clicked: { request: "crt.ClosePageRequest" } }))
+      && /❌ MISSING.*hidden once the user has changed a field/.test(closeRow(e, { visible: "$HasUnsavedData | crt.InvertBooleanValue" }))),
+    () => closeOrders.map((e) => closeRow(e, { visible: "$HasUnsavedData | crt.InvertBooleanValue" })));
+  // `clicked` may be a list: the runtime sends every request of it before it completes the step.
+  const listed = (...requests) => ({ clicked: requests.map((request) => ({ request })) });
+  check("process page: a close request inside a list of requests is ❌ on a completing button too",
+    () => [["crt.ClosePageRequest"], ["usr.SetRequest", "crt.ClosePageRequest"]].every((l) => /❌ MISSING.*asks about unsaved changes/.test(closeRow([COMPLETES], listed(...l)))),
+    () => closeRow([COMPLETES], listed("usr.SetRequest", "crt.ClosePageRequest")));
+  check("process page: a visible button that closes the page through a list of requests is an exit",
+    () => { const m = manifest(), p = built(); const view = p.pages.main.viewConfig.map((n) => (n.clicked?.request === "crt.ClosePageRequest" ? { ...n, ...listed("crt.ClosePageRequest") } : n));
+      return view.some((n) => Array.isArray(n.clicked)) && /✅ Done/.test(rowOf(renderVerify(run, checklistOpts(m), { ...p, pages: { main: { viewConfig: view } } }).markdown, "keeps a completing button and an exit")); });
+  const saving = (entries, request, extra = [], visible = "$PageParameters.UsrCanComplete", page = routedSave) => templateButton(page, "SaveData", entries, [...extra, { name: "CompleteStepButton", type: "crt.Button", visible, ...(request ? { clicked: { request } } : {}) }],
+    entries.map((e) => (e.performClosePage ? [{ name: "CompleteStepButton", validate: !!e.performSaveData }] : [])));
+  const mixedSaves = [[SAVES, CLOSES], [CLOSES, SAVES]].map((e) => saving(e, "crt.SaveRecordRequest"));
+  check("process page: a Classic template Save that only closes the page in some step becomes a button of its own with the same save, and the template's SaveButton is removed",
+    () => mixedSaves.every((r) => /a button of its own, `CompleteStepButton` with `crt.SaveRecordRequest`; .*still saves there and leaves the step waiting, so hide it in those steps/.test(r.line)
+      && /`Check[01]` of `UsrDeliveryProcess`: validates, saves the parameters, completes the step/.test(r.line) && /`Check[01]` of `UsrDeliveryProcess`: closes the page/.test(r.line)
+      && !/saves the record/.test(r.line) && r.elements.join() === "CompleteStepButton:crt.SaveRecordRequest" && /Remove the Freedom template's `SaveButton`/.test(r.plan)
+      && /✅ Done/.test(rowOf(r.md, "→ `CompleteStepButton`")) && /✅ Done/.test(rowOf(r.md, "keeps a completing button and an exit"))),
+    () => mixedSaves.map((r) => [r.line, r.elements, rowOf(r.md, "→ `CompleteStepButton`"), rowOf(r.md, "keeps a completing button and an exit")]));
+  check("process page: a page that keeps the template's SaveButton beside that button is ❌, and one that never saved sends no request",
+    () => /❌ MISSING.*keeps the template's .SaveButton./.test(rowOf(saving([SAVES, CLOSES], "crt.SaveRecordRequest", [TEMPLATE_SAVE]).md, "keeps a completing button and an exit"))
+      && saving([COMPLETES, CLOSES]).elements.join() === "CompleteStepButton:null",
+    () => [rowOf(saving([SAVES, CLOSES], "crt.SaveRecordRequest", [TEMPLATE_SAVE]).md, "keeps a completing button and an exit"), saving([COMPLETES, CLOSES]).elements]);
+  check("process page: that button shown in every step stays open: it would save and leave the step waiting",
+    () => /⚠ verify.*is shown in every step, and in .Check1. it saves and leaves the step waiting/.test(rowOf(saving([SAVES, CLOSES], "crt.SaveRecordRequest", [], true).md, "→ `CompleteStepButton`")));
+  const threeWays = saving([COMPLETES, CLOSES, SAVES], "crt.SaveRecordRequest");
+  check("process page: a button with three behaviours names each step's own, and is built for the save",
+    () => /`Check0`[^;]*WITHOUT saving; .*`Check1`[^;]*closes the page; .*`Check2`[^;]*saves the parameters/.test(threeWays.line)
+      && threeWays.elements.join() === "CompleteStepButton:crt.SaveRecordRequest" && !/❌/.test(rowOf(threeWays.md, "→ `CompleteStepButton`")),
+    () => [threeWays.line, threeWays.elements, rowOf(threeWays.md, "→ `CompleteStepButton`")]);
+  const nameTaken = saving([SAVES, CLOSES], "crt.SaveRecordRequest", [], true, routedSave.replaceAll(CANCEL, "CompleteStepButton"));
+  check("process page: the button of its own takes a name no element of the page has",
+    () => nameTaken.button.freedom === "CompleteStepButton2" && nameTaken.elements.join() === "CompleteStepButton2:crt.SaveRecordRequest" && /a button of its own, `CompleteStepButton2` with/.test(nameTaken.line),
+    () => [nameTaken.button, nameTaken.elements]);
+  const everySave = saving([SAVES, COMPLETES]);
+  check("process page: a template Save that completes every step stays the template's SaveButton, whatever its `validate`",
+    () => everySave.button.freedom === "SaveButton" && /the template's `SaveButton`; selected as completing only in the steps/.test(everySave.line) && !/Remove the Freedom template's `SaveButton`/.test(everySave.plan),
+    () => everySave.line);
   const closeRunVerify = (request) => rowOf(renderVerify(closeRun, checklistOpts(manifest({}, closePage)),
     { ...built({ cancelRequest: request }), processSteps: [] }).markdown, "[process button] Cancel");
   check("process page: a button that only closes the page but declares another request, or none, must use crt.ClosePageRequest",
@@ -386,7 +475,7 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
       && undecidedRun.processPage.editableLists.length === 1
       && undecidedRun.processPage.editableLists[0].list === "UsrDeliveryProducts" && undecidedRun.processPage.editableLists[0].decision === null
       && /#### Inline-editable lists/.test(undecidedRun.plan)
-      && /\| .*\(`UsrDeliveryProducts`\) \| ⚠ no process button saves the page, so edits made in the list are lost — decide with the user: a row Save panel/.test(undecidedRun.plan),
+      && /\| .*\(`UsrDeliveryProducts`\) \| ⚠ no process button saves the page in every step, so edits made in the list are lost — decide with the user: a row Save panel/.test(undecidedRun.plan),
     () => [undecidedRun.processPage.editableLists, undecidedRun.plan.split("\n").filter((l) => /UsrDeliveryProducts|Inline-editable/.test(l))]);
   const retestView = () => JSON.parse(body("UsrDeliveryReport_FormPage.viewConfig.json"));
   const reportStep = [{ ...STEP, page: "UsrDeliveryReport_FormPage", active: true, buttons: [{ name: "CloseButton", validate: false }] }];
@@ -427,6 +516,14 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
       && /❌ MISSING.*lost its value/.test(reportRow(rowSave, withPanel(true), STAND, { listEdit: { persisted: false } }))
       && /✅ Done.*an edited list row kept its value/.test(reportRow(rowSave, withPanel(true), STAND, { listEdit: { persisted: true } })),
     () => [reportRow(rowSave, withPanel(true), STAND), reportRow(rowSave, withPanel(true), STAND, { listEdit: { persisted: true } })]);
+  // A save that only closes the page in some step loses the list edits there, so the user decides.
+  const closingSave = runMigration(manifest({ detailSchemas: { UsrDeliveryProductDetail: { body: body("UsrDeliveryProductDetail.js"), editPage: false } },
+    processPage: { stepsResolved: true, steps: [{ ...STEP, buttons: [{ tag: "SaveData", ...SAVES }] }, { ...STEP, element: "Check1", buttons: [{ tag: "SaveData", ...CLOSES }] }] } },
+  REPORT.replace('"operation": "remove",\n\t\t\t\t"name": "Button-be6148b819154a0791eaee8f1635d859"\n',
+    '"operation": "merge",\n\t\t\t\t"name": "Button-be6148b819154a0791eaee8f1635d859",\n\t\t\t\t"values": { "click": { "bindTo": "onProcessActionButtonClick" } }\n')));
+  check("process page: a list on a page whose save only closes the page in some step waits for the user's decision",
+    () => closingSave.processPage.buttons.some((b) => b.freedom === "CompleteStepButton") && closingSave.processListBlockers.length === 1 && !/saved with the page/.test(closingSave.plan),
+    () => [closingSave.processPage.buttons, closingSave.processListBlockers]);
   // The page saves its lists only through the template's SaveButton: such a page needs no decision, its verify row closes
   // while the save stays visible, and the stand check still asks for an edited row.
   const savingReport = REPORT.replace('"operation": "remove",\n\t\t\t\t"name": "Button-be6148b819154a0791eaee8f1635d859"\n',
