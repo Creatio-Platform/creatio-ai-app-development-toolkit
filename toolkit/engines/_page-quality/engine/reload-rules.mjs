@@ -35,13 +35,15 @@ const MISSING = Object.freeze({ kind: "missing" });
 // Reads one source: its scopes, the load requests it writes and the calls it makes. A body the bounded walk refuses is
 // not read further.
 function readSource(root, source) {
-  const out = { ...source, requests: [], calls: [], listOf: new Map(), scope: null };
+  const out = { ...source, requests: [], calls: [], assignments: [], listOf: new Map(), scope: null };
   const { truncated } = walkAstBounded(root, () => {});
   if (truncated) return out;
   out.scope = newScope(null, out);
   // The body of a module's factory shares the scope of the names its `return` reads.
   if (root.type === "BlockStatement") for (const st of root.body) visit(st, out.scope, out);
   else visit(root, out.scope, out);
+  const changed = new Set(out.assignments.map(markAssigned));
+  out.requests = out.requests.filter((r) => !changed.has(r.node));
   return out;
 }
 
@@ -51,7 +53,9 @@ function visit(node, scope, out) {
   const inner = enterScope(node, scope);
   if (node.type === "VariableDeclaration") declareVariables(node, inner);
   if (node.type === "ObjectExpression") out.requests.push(...loadRequestOf(node, inner));
+  if (node.type === "AssignmentExpression") out.assignments.push({ target: node.left, scope: inner });
   if (node.type === "CallExpression") {
+    if (isObjectCall(node, "assign")) out.assignments.push({ target: node.arguments[0], scope: inner });
     out.calls.push({ node, scope: inner, source: out });
     const [callback] = node.arguments;
     if (isFunction(callback) && LIST_CALLBACKS.has(memberKey(node.callee))) out.listOf.set(callback, node.callee.object);
@@ -59,18 +63,33 @@ function visit(node, scope, out) {
   for (const child of childNodesOf(node)) visit(child, inner, out);
 }
 
+// An assignment to a name or to a member of it: what the name holds at that path cannot be read. Returns the expression
+// the name is declared with.
+function markAssigned({ target, scope }) {
+  const path = [];
+  let node = target;
+  for (; node?.type === "MemberExpression"; node = node.object) path.unshift(memberKey(node));
+  const b = node?.type === "Identifier" ? lookup(node.name, scope) : null;
+  if (!b?.assigned) return null;
+  b.assigned.push(path);
+  return b.node || null;
+}
+
+// A path whose value an assignment to `assigned` can change. A computed key (null) can be any key.
+const isChanged = (path, assigned) => assigned.every((key, i) => i >= path.length || key === null || key === path[i]) && (path.length >= assigned.length || assigned.includes(null));
+
 // The scope a node's children are read in: a new one for a function, a block and a loop, else the same.
 function enterScope(node, scope) {
   if (isFunction(node)) {
     if (node.type === "FunctionDeclaration" && node.id) scope.names.set(node.id.name, { kind: "value", node, path: [], scope });
     const inner = newScope(scope, scope.source);
-    node.params.forEach((p, index) => bind(p, [], (path, fallback) => ({ kind: "param", fn: node, index, path, fallback }), inner));
+    node.params.forEach((p, index) => bind(p, [], (path, defaults) => ({ kind: "param", fn: node, index, path, defaults, assigned: [] }), inner));
     return inner;
   }
   if (node.type === "ForOfStatement") {
     const inner = newScope(scope, scope.source);
     const target = node.left.type === "VariableDeclaration" ? node.left.declarations[0].id : null;
-    if (target) bind(target, [EACH], (path) => ({ kind: "value", node: node.right, path, scope }), inner);
+    if (target) bind(target, [EACH], (path, defaults) => ({ kind: "value", node: node.right, path, scope, defaults, assigned: [] }), inner);
     return inner;
   }
   return node.type === "BlockStatement" || node.type === "ForStatement" ? newScope(scope, scope.source) : scope;
@@ -80,18 +99,20 @@ function enterScope(node, scope) {
 function declareVariables(node, scope) {
   for (const d of node.declarations) {
     if (!d.init && node.kind === "const") continue;
-    bind(d.id, [], (path) => (node.kind === "const" ? { kind: "value", node: d.init, path, scope } : UNKNOWN), scope);
+    bind(d.id, [], (path, defaults) => (node.kind === "const" ? { kind: "value", node: d.init, path, scope, defaults, assigned: [] } : UNKNOWN), scope);
   }
 }
 
-// Binds every name of a declaration pattern. `make(path, fallback)` builds the binding of the value found at `path`.
-function bind(pattern, path, make, scope, fallback = null) {
-  if (pattern?.type === "Identifier") scope.names.set(pattern.name, make(path, fallback));
-  else if (pattern?.type === "AssignmentPattern") bind(pattern.left, path, make, scope, { node: pattern.right, scope });
+// Binds every name of a declaration pattern. `make(path, defaults)` builds the binding of the value found at `path`;
+// `defaults` are the pattern's default values on the way to it, the outer one first: `{ at, node, scope }` is used
+// when nothing is passed at the first `at` keys of the path.
+function bind(pattern, path, make, scope, defaults = []) {
+  if (pattern?.type === "Identifier") scope.names.set(pattern.name, make(path, defaults));
+  else if (pattern?.type === "AssignmentPattern") bind(pattern.left, path, make, scope, [...defaults, { at: path.length, node: pattern.right, scope }]);
   else if (pattern?.type === "ObjectPattern") {
     for (const p of pattern.properties) {
       const key = p.type === "Property" ? staticPropKey(p) : null;
-      if (key) bind(p.value, [...path, key], make, scope);
+      if (key) bind(p.value, [...path, key], make, scope, defaults);
       else bind(p.argument || p.value, path, () => UNKNOWN, scope);
     }
   } else if (pattern?.type === "ArrayPattern") pattern.elements.forEach((e) => bind(e, path, () => UNKNOWN, scope));
@@ -113,56 +134,86 @@ function loadRequestOf(node, scope) {
 // ---- values ----
 
 // What the value at `path` inside an expression can be, as a list of terms: `{ kind: "node" }` (a literal, a function,
-// an object), `{ kind: "param" }` (whatever the callers of a function pass), missing, or unknown.
+// an object), `{ kind: "param" }` (whatever the callers of a function pass), missing, or unknown. A param term carries
+// the `fallbacks` that apply when its caller leaves the value out.
 function resolve(node, path, scope, modules) {
   return resolveStep(node, path, scope, { modules, left: MAX_RESOLVED }, 0);
 }
+
+// The terms of a value that has fallbacks, `{ at, node, path, scope, before? }` each, in the order they apply. A fallback
+// replaces a value that is missing at the first `at` keys of `path`: an object passed without the key keeps it missing.
+// `valueAt(path)` reads the value itself, `read(fallback)` the fallback.
+function withFallbacks(path, fallbacks, valueAt, read) {
+  let terms = valueAt(path);
+  for (const f of fallbacks) {
+    const absent = terms.includes(MISSING) && valueAt(path.slice(0, f.at)).includes(MISSING);
+    terms = terms.filter((t) => !absent || t !== MISSING)
+      .map((t) => (t.kind === "param" ? { ...t, fallbacks: [...t.fallbacks, { ...f, at: t.path.length - path.length + f.at }] } : t));
+    if (absent) terms.push(...read(f));
+  }
+  return terms;
+}
+
+// Reads a fallback with `go(node, path, scope)`: a default value, or what an object holds before its spread at `before`.
+function fallbackReader(go) {
+  const read = (f) => (f.before === undefined ? go(f.node, f.path, f.scope) : resolveProperty(f.node, f.path, f.scope, go, read, f.before));
+  return read;
+}
+
+const defaultsAt = (defaults, path) => defaults.map((d) => ({ ...d, path: path.slice(d.at) }));
 
 function resolveStep(node, path, scope, search, steps) {
   if (!node) return [MISSING];
   search.left -= 1;
   if (search.left < 0 || steps > MAX_STEPS || path.length > MAX_PATH) return [UNKNOWN];
   const go = (n, p = path, s = scope) => resolveStep(n, p, s, search, steps + 1);
+  const readFallback = fallbackReader(go);
   switch (node.type) {
-    case "Identifier": return resolveName(node.name, path, scope, search.modules, go);
+    case "Identifier": return resolveName(node.name, path, scope, search.modules, go, readFallback);
     case "MemberExpression": {
       const key = memberKey(node);
       return key ? go(node.object, [key, ...path]) : [UNKNOWN];
     }
-    case "ObjectExpression": return path.length ? resolveProperty(node, path, go) : [{ kind: "node", node }];
+    case "ObjectExpression": return path.length ? resolveProperty(node, path, scope, go, readFallback) : [{ kind: "node", node }];
     case "ArrayExpression": return path[0] === EACH ? node.elements.flatMap((e) => go(e, path.slice(1))) : [UNKNOWN];
     case "ConditionalExpression": return [...go(node.consequent), ...go(node.alternate)];
-    case "LogicalExpression": return [...go(node.left), ...go(node.right)];
+    case "LogicalExpression": {
+      if (node.operator === "&&") return go(node.right);
+      const terms = withFallbacks(path, [{ at: 0, node: node.right, path, scope }], (p) => go(node.left, p), readFallback);
+      return terms.includes(UNKNOWN) ? [...terms, ...go(node.right)] : terms;
+    }
     case "AwaitExpression": return go(node.argument);
-    case "CallExpression": return isFreeze(node) ? go(node.arguments[0]) : [UNKNOWN];
+    case "CallExpression": return isObjectCall(node, "freeze") ? go(node.arguments[0]) : [UNKNOWN];
     default: return path.length || !(node.type === "Literal" || isFunction(node)) ? [UNKNOWN] : [{ kind: "node", node }];
   }
 }
 
-const isFreeze = (call) => memberKey(call.callee) === "freeze" && call.callee.object.name === "Object";
+const isObjectCall = (call, method) => memberKey(call.callee) === method && call.callee.object.name === "Object";
 
-function resolveName(name, path, scope, modules, go) {
+function resolveName(name, path, scope, modules, go, readFallback) {
   const b = lookup(name, scope);
   if (!b) {
     if (name === "undefined") return [MISSING];
     const module = modules.get(scope.source.deps.get(name));
     return module?.returned && module.scope ? go(module.returned, path, module.scope) : [UNKNOWN];
   }
-  if (b.kind === "value") return go(b.node, [...b.path, ...path], b.scope);
-  if (b.kind !== "param") return [b];
+  if (b.kind === "unknown" || b.assigned?.some((assigned) => isChanged(path, assigned))) return [UNKNOWN];
+  const full = [...b.path, ...path];
+  if (b.kind === "value") return withFallbacks(full, defaultsAt(b.defaults || [], full), (p) => go(b.node, p, b.scope), readFallback);
   const list = b.index === 0 ? scope.source.listOf.get(b.fn) : null;
-  if (list) return go(list, [EACH, ...b.path, ...path]);
-  return [{ kind: "param", fn: b.fn, index: b.index, path: [...b.path, ...path], fallback: b.fallback && { ...b.fallback, path } }];
+  if (list) return go(list, [EACH, ...full]);
+  return [{ kind: "param", fn: b.fn, index: b.index, path: full, fallbacks: defaultsAt(b.defaults, full) }];
 }
 
-// The last property or spread that gives the key wins.
-function resolveProperty(node, [key, ...rest], go) {
-  for (const p of [...node.properties].reverse()) {
-    if (p.type === "SpreadElement") {
-      const found = go(p.argument, [key, ...rest]);
-      if (found.some((t) => t !== MISSING)) return found;
-    } else if (staticPropKey(p) === null) return [UNKNOWN];
-    else if (staticPropKey(p) === key) return go(p.value, rest);
+// The last property or spread before `end` that gives the key wins. What a spread leaves out comes from the properties
+// before it.
+function resolveProperty(node, path, scope, go, readFallback, end = node.properties.length) {
+  const [key, ...rest] = path;
+  for (let i = end - 1; i >= 0; i--) {
+    const p = node.properties[i];
+    if (p.type === "SpreadElement") return withFallbacks(path, [{ at: 1, node, path, scope, before: i }], (at) => go(p.argument, at, scope), readFallback);
+    if (staticPropKey(p) === null) return [UNKNOWN];
+    if (staticPropKey(p) === key) return go(p.value, rest, scope);
   }
   return [MISSING];
 }
@@ -172,7 +223,7 @@ const literalOf = (term) => (term.kind === "node" && term.node.type === "Literal
 // ---- the rule ----
 
 // Every load request of the run that can reload a primary data source and lose its parameters, as `{ source, line,
-// names, callers }`: the source it is written in, the primary names it can get and the places that pass them.
+// names, callers }`: the source it is written in, the primary names it can get and the calls that lead to it.
 // `sources` are the run's page sections and modules, `{ root, deps, primaryNames, place(line), moduleName?, returned? }`:
 // the module each import name is bound to, the primary data source names its pages declare, and how a finding names a
 // line of it.
@@ -180,7 +231,10 @@ export function recordReloads(sources) {
   const read = sources.map((s) => readSource(s.root, { ...s, primary: new Set([DEFAULT_PRIMARY_SOURCE, ...s.primaryNames]) }));
   const modules = new Map(read.filter((s) => s.moduleName).map((s) => [s.moduleName, s]));
   let index = null;
-  const callsOf = (fn) => (index ??= callIndex(read, modules)).get(fn) || [];
+  const callsOf = (fn) => {
+    index ??= callIndex(read, modules);
+    return index.get(fn) || [];
+  };
   const out = [];
   for (const source of read) {
     for (const request of source.requests) {
@@ -214,8 +268,8 @@ function callIndex(read, modules) {
 // passes it.
 function unsafeUses(request, modules, callsOf) {
   const hits = [], queue = [], seen = new Set(), ids = new Map();
-  const idOf = (fn) => ids.get(fn) ?? ids.set(fn, ids.size).get(fn);
-  const keyOf = (t) => (t.kind === "param" ? [idOf(t.fn), t.index, ...t.path.map(String)].join(".") : String(literalOf(t) ?? t.kind));
+  const idOf = (node) => ids.get(node) ?? ids.set(node, ids.size).get(node);
+  const keyOf = (t) => (t.kind === "param" ? [idOf(t.fn), t.index, ...t.path.map(String), ...t.fallbacks.map((f) => `${f.at}:${idOf(f.node)}:${f.before}`)].join(".") : String(literalOf(t) ?? t.kind));
   const distinct = (terms) => [...new Map(terms.map((t) => [keyOf(t), t])).values()];
   const follow = (names, keeps, call) => {
     const { primary } = (call || request).scope.source;
@@ -242,12 +296,10 @@ function unsafeUses(request, modules, callsOf) {
 
 const mayDropParameters = (t) => t.kind === "param" || t === MISSING || literalOf(t) === false;
 
-// What one call passes for a parameter: the argument, or the parameter's default when the call leaves it out.
+// What one call passes for a parameter: the argument, or a fallback of the parameter when the call leaves it out.
 function argumentOf(term, call, modules) {
   const args = call.node.arguments;
   if (args.slice(0, term.index + 1).some((a) => a.type === "SpreadElement")) return [UNKNOWN];
-  const passed = resolve(args[term.index], term.path, call.scope, modules);
-  if (!term.fallback) return passed;
-  const { node, path, scope } = term.fallback;
-  return passed.flatMap((t) => (t === MISSING ? resolve(node, path, scope, modules) : [t]));
+  const read = (node, path, scope) => resolve(node, path, scope, modules);
+  return withFallbacks(term.path, term.fallbacks, (path) => read(args[term.index], path, call.scope), fallbackReader(read));
 }

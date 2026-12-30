@@ -790,7 +790,7 @@ function reportSharedValues(read, report) {
 const LISTED_CALLERS = 3;
 
 // A reload of a page's primary data source that loses its parameters (reload-rules.mjs), once per request, on the page
-// or the module that writes the request, with the places that pass the primary name to it.
+// or the module that writes the request, with the calls that lead to it.
 function reportRecordReloads(byPage, pages, bindings, read, report) {
   const rule = QUALITY_RULES.recordReloadLosesParameters;
   const primaryNamesOf = (key) => [pages[key]?.modelConfig?.primaryDataSourceName].filter((n) => typeof n === "string" && n);
@@ -802,7 +802,7 @@ function reportRecordReloads(byPage, pages, bindings, read, report) {
     primaryNames: keys.flatMap(primaryNamesOf), place: (line) => `${codeName(m.name)} line ${line}`, file: (line, text) => report(m.name, rule, line, text) }));
   for (const { source, line, names, callers } of recordReloads([...sections, ...modules])) {
     const more = callers.length > LISTED_CALLERS ? ` and ${callers.length - LISTED_CALLERS} more` : "";
-    const passedBy = callers.length ? `; the name comes from ${callers.slice(0, LISTED_CALLERS).join(", ")}${more}` : "";
+    const passedBy = callers.length ? `; called from ${callers.slice(0, LISTED_CALLERS).join(", ")}${more}` : "";
     source.file(line, `${codeName("crt.LoadDataRequest")} reloads ${names.map(codeName).join(", ")} without ${codeName("useLastLoadParameters: true")}, so the page reads the first record`
       + ` of its object and saves into it — add it to the request's ${codeName("config")}, or send ${codeName("refreshDataConfig")} with ${codeName("RefreshSpecific")}${passedBy}`);
   }

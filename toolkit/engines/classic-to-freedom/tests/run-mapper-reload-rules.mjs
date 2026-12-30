@@ -64,6 +64,11 @@ export function runReloadRuleChecks({ check, renderVerify, result, opts, fixture
     ["that reads its options by member", inForm(`await reloadData(request, { source: "PDS" });`, helper("request, options", "options.source", RELOAD))],
     ["that takes a list of names", inForm(`await reloadData(request, ["ItemsDS", "PDS"]);`, `async function reloadData(request, names) { for (const name of names) { ${send("name", RELOAD)} } }`)],
     ["that also takes the config", inForm(`await reloadData(request, "PDS", ${RELOAD});`, helper("request, name, config", "name", "config"))],
+    ["with a config that replaces the safe default", inForm(`await reloadData(request, "PDS", ${RELOAD});`, helper(`request, name, config = ${SAFE}`, "name", "config"))],
+    ["with a config that replaces the safe one after `||`", inForm(`await reloadData(request, "PDS", ${RELOAD});`, helper("request, name, config", "name", `config || ${SAFE}`))],
+    ["whose config after `||` is short", inForm(`await reloadData(request, "PDS");`, helper("request, name, config", "name", `config || ${RELOAD}`))],
+    ["with a spread that turns the parameters off", inForm(`await reloadData(request, "PDS", { useLastLoadParameters: false });`, helper("request, name, more", "name", `{ ...${SAFE}, ...more }`))],
+    ["whose destructured options leave the default off", inForm(`await reloadData(request, { name: "PDS" });`, `async function reloadData(request, options) { const { name, keep = false } = options; ${send("name", `{ loadType: "reload", useLastLoadParameters: keep }`)} }`)],
     ["that another helper calls", viaShared(plain + " async function refreshAll(request, name) { await reloadData(request, name); }", `await shared.refreshAll(request, "PDS");`, "{ refreshAll }")],
     ["with the name in a constant the shared module exports", viaShared(plain + ` const PAGE_SOURCE = "PDS";`, "await shared.reloadData(request, shared.PAGE_SOURCE);", "{ reloadData, PAGE_SOURCE }")],
   ], (found) => found.length === 1 && !found[0].advisory);
@@ -81,6 +86,9 @@ export function runReloadRuleChecks({ check, renderVerify, result, opts, fixture
   const twoPages = lintRunQuality({ main: { ...page(send(`"ItemsDS"`, RELOAD)), modelConfig: { primaryDataSourceName: "PDS" } },
     items: { ...page(), schemaName: "UsrItems_FormPage", modelConfig: { primaryDataSourceName: "ItemsDS" } } });
   check("record reload: a name another page declares as primary is not primary on this page", () => count(twoPages.get("main")) === 0, () => twoPages.get("main").findings);
+  const configOnly = inForm(`await reloadData(request, ${RELOAD});`, helper("request, config", `"PDS"`, "config"));
+  check("record reload: a caller that passes only the config is named as a caller, not as the source of the name",
+    () => configOnly.length === 1 && configOnly[0].text.includes("; called from ") && !configOnly[0].text.includes("the name comes from"), () => configOnly);
   const twoCallers = inForm(`await reloadData(request, "PDS"); }\nasync function cancel(request) { await reloadData(request, "PDS");`, plain);
   check("record reload: one helper with two callers is one finding that names both",
     () => twoCallers.length === 1 && (twoCallers[0].text.match(/line \d+/g) || []).length === 2, () => twoCallers);
@@ -99,6 +107,19 @@ export function runReloadRuleChecks({ check, renderVerify, result, opts, fixture
     ["a name that is computed", inForm(send("sourceOf(request)", RELOAD))],
     ["a config that is computed", inForm(send(`"PDS"`, "configOf(request)"))],
     ["a config spread from elsewhere", inForm(send(`"PDS"`, "{ ...request.config }"))],
+    ["a safe config after `||`", inForm(`await reloadData(request, "PDS");`, helper("request, name, config", "name", `config || ${SAFE}`))],
+    ["a safe config after `??`", inForm(`await reloadData(request, "PDS");`, helper("request, name, config", "name", `config ?? ${SAFE}`))],
+    ["a safe config after `||`, two helpers deep", inForm(`await outer(request);`, helper("request, name, config", "name", `config || ${SAFE}`) + ` async function outer(request, config) { await reloadData(request, "PDS", config); }`)],
+    ["a safe default config", inForm(`await reloadData(request, "PDS");`, helper(`request, name, config = ${SAFE}`, "name", "config"))],
+    ["a safe default of a destructured option", inForm(`await reloadData(request, { name: "PDS" });`, `async function reloadData(request, options) { const { name, keep = true } = options; ${send("name", `{ loadType: "reload", useLastLoadParameters: keep }`)} }`)],
+    ["a safe default for the whole options object", inForm(`await reloadData(request);`, helper(`request, { name, keep = false } = { name: "PDS", keep: true }`, "name", `{ loadType: "reload", useLastLoadParameters: keep }`))],
+    ["a safe config with the caller's options spread over it", inForm(`await reloadData(request, "PDS"); await reloadData(request, "PDS", { loadType: "reload" });`, helper("request, name, more", "name", `{ ...${SAFE}, ...more }`))],
+    ["a safe config with a conditional spread after it", inForm(send(`"PDS"`, `{ useLastLoadParameters: true, ...(isReload && { loadType: "reload" }) }`))],
+    ["a config completed by an assignment", inForm(`const config = ${RELOAD}; config.useLastLoadParameters = true; ${send(`"PDS"`, "config")}`)],
+    ["a config completed by `Object.assign`", inForm(`const config = ${RELOAD}; Object.assign(config, extra); ${send(`"PDS"`, "config")}`)],
+    ["a parameter completed by an assignment", inForm(`await reloadData(request, "PDS", ${RELOAD});`, `async function reloadData(request, name, config) { config.useLastLoadParameters = true; ${send("name", "config")} }`)],
+    ["a parameter that is reassigned", inForm(`await reloadData(request, "PDS");`, `async function reloadData(request, name, config) { config = configOf(name); ${send("name", "config")} }`)],
+    ["a request completed by an assignment", inForm(`const load = { type: "crt.LoadDataRequest", dataSourceName: "PDS" }; load.config = ${SAFE}; await sdk.HandlerChainService.instance.process(load);`)],
     ["a parameter that hides a constant of the same name", inForm(`await reloadData(request, "ItemsDS");`, `const name = "PDS"; ` + helper("request, name", "name", RELOAD))],
     ["helpers that call each other", inForm(`await a(request, "ItemsDS");`, "async function a(request, name) { await b(request, name); } async function b(request, name) { await a(request, name); " + send("name", RELOAD) + " }")],
   ], (found) => found.length === 0);
