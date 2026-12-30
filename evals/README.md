@@ -34,8 +34,8 @@ A grader on the render check grades the check plan the answer writes (*How it wi
 `assets/templates/page-design.md`), not the check's result.
 
 The `mobile-custom-component-*` cases check that a custom component of a mobile page stays the user's decision
-(decision point `approve-custom-component`): the agent asks before the first file, and after a refusal builds nothing
-and offers another solution. Run them with `--tag mobile-custom-component`.
+(decision point `approve-custom-component`): the agent asks before the first file, after a refusal builds nothing
+and offers another solution, and when a built-in component fits it uses that one and does not ask. Run them with `--tag mobile-custom-component`.
 
 Run from the repository root:
 

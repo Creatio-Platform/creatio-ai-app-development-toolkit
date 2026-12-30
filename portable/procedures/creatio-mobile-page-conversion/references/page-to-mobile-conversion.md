@@ -157,10 +157,10 @@ NOTHING to Creatio. Persistence happens only after the developer approves at `ap
    recommended mobile template, and the section/workplace registration intent. For each unsupported /
    manual-decision item use this message shape: *"Component X is not supported in Freedom UI Mobile
    Designer. Recommended action: replace it with Y, or configure this part manually."* For a custom web component
-   with no built-in replacement, also offer a custom mobile component (decision point
-   `approve-custom-component`). Keep
-   decisions at the level of *what to do* (replace with Y / do manually / skip) — do NOT resolve
-   `crt.List` `itemLayout` columns, `mobileContracts`, or `get-component-info` here; that happens
+   look for a built-in replacement first (read-only `get-component-info` with schema-type `mobile`); with none,
+   also offer a custom mobile component (decision point `approve-custom-component`). Keep
+   decisions at the level of *what to do* (replace with Y / do manually / skip) — apart from that lookup, do NOT
+   resolve `crt.List` `itemLayout` columns, `mobileContracts`, or `get-component-info` here; that happens
    only after approval (step 7).
 5. **Present the conversion plan (preview/summary)** — the plain-language plan (see "Conversion plan"
    below). No JSON, no page body, no per-property detail. Read-only; nothing is persisted yet.

@@ -71,12 +71,15 @@ class MobileDecisionPointDocTests(unittest.TestCase):
 
     def test_a_custom_web_component_is_offered_a_mobile_one_instead_of_only_a_drop(self):
         reference = read(REFERENCE)
+        self.assertIn("look for a built-in replacement first (read-only `get-component-info` with schema-type `mobile`)", reference)
         self.assertIn("also offer a custom mobile component (decision point `approve-custom-component`)", reference)
+        self.assertIn("a built-in replacement, a custom mobile component (`approve-custom-component`), or", reference)
         self.assertIn("Pass `workspace-path` to `validate-page` and `update-page`, and only the approved types in "
                       "`confirm-custom-components`.", reference)
 
     def test_manifest_asks_for_every_custom_component(self):
         points = {point["id"]: point for point in json.loads(MANIFEST.read_text(encoding="utf-8"))["decisionPoints"]}
+        self.assertEqual("choice", points["approve-custom-component"]["kind"])
         self.assertEqual("per-item", points["approve-custom-component"]["repeat"])
         self.assertEqual(["approve", "decline"], [o["id"] for o in points["approve-custom-component"]["options"]])
 

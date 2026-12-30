@@ -72,6 +72,7 @@ class OrchestratorDecisionPointDocTests(unittest.TestCase):
             text = read(path)
             self.assertIn("Use a built-in mobile component whenever one fits.", text, path.name)
             self.assertIn("before you create any file of the component", text, path.name)
+            self.assertIn("name its cost in the question: code to maintain, a build, no designer support", text, path.name)
             self.assertIn("without an explicit yes do not scaffold, build, publish or place it", text, path.name)
 
     def test_requirements_name_the_mobile_guide_and_the_decision_point(self):

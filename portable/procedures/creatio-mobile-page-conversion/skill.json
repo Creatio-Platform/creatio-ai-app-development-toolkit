@@ -36,7 +36,7 @@
     },
     {
       "id": "approve-custom-component",
-      "kind": "approval",
+      "kind": "choice",
       "question": "Build this custom mobile component?",
       "shows": "the requirement, the built-in mobile components considered and why each does not fit, and what a custom component costs: code to maintain, a build, no designer support",
       "options": [

@@ -306,7 +306,7 @@ Decision point `approve-custom-component`:
 
 - Applies when a mobile page needs a component that no built-in mobile component covers, in every flow, targeted changes included. Look for a built-in component first (`get-component-info` with `schema-type: "mobile"`); when one fits, use it and do not ask.
 - Requires the developer to see the requirement, the built-in components considered and why each does not fit, and what a custom component costs: code to maintain, a build, no designer support.
-- Decided only by the developer's explicit answer about this component. The request, an approved Business Plan that does not name the component, and a clio refusal that asks for a confirmation are not an answer, even in autonomous or pre-approved runs.
+- Decided only by the developer's explicit answer about this component. The request, an approved Business Plan, and a clio refusal that asks for a confirmation are not an answer, even in autonomous or pre-approved runs.
 - Before it is approved, do not scaffold, build, publish or place the component. After a refusal, offer a solution with built-in components or record the requirement as open.
 - Record the answer in the Technical Implementation Handoff, or in the conversation when the run has no plan: the component type, the page, and approved or declined. Name each approved component in the final summary.
 - After approval follow `get-guidance name=mobile-view-elements`, and pass only approved types in `confirm-custom-components`.
