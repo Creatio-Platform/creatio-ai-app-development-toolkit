@@ -33,10 +33,10 @@ const MISSING = Object.freeze({ kind: "missing" });
 
 // ---- scopes: what each name of a source stands for ----
 
-// Reads one source: its scopes, the load requests it writes and the calls it makes. A body the bounded walk refuses is
-// not read further.
+// Reads one source: its scopes, the load requests it writes, the calls it makes and the objects it copies into another
+// one. A body the bounded walk refuses is not read further and has no scope.
 function readSource(root, source) {
-  const out = { ...source, requests: [], calls: [], changes: [], listOf: new Map(), scope: null };
+  const out = { ...source, requests: [], calls: [], changes: [], copies: [], listOf: new Map(), scope: null };
   const { truncated } = walkAstBounded(root, () => {});
   if (truncated) return out;
   out.scope = newScope(null, out);
@@ -56,6 +56,7 @@ function visit(node, scope, out) {
   if (node.type === "VariableDeclaration") declareVariables(node, inner);
   if (node.type === "ObjectExpression") out.requests.push(...loadRequestOf(node, inner));
   out.changes.push(...changesOf(node).map((change) => ({ ...change, scope: inner })));
+  out.copies.push(...copiesOf(node).map((copy) => ({ ...copy, scope: inner })));
   if (node.type === "CallExpression") {
     out.calls.push({ node, scope: inner, source: out });
     const [callback] = node.arguments;
@@ -65,14 +66,30 @@ function visit(node, scope, out) {
 }
 
 const EQUALITY = new Set(["===", "!==", "==", "!="]);
+// The calls that look a value up in a list, a set or a table of names.
+const LOOKUP_CALLS = new Set(["includes", "has", "indexOf"]);
 const isNothing = (node) => (node.type === "Literal" && node.value === null) || (node.type === "Identifier" && node.name === "undefined");
 
 // What a node does to a name or to a member of it: assigns a value, merges keys into it, or compares it with a value.
 function changesOf(node) {
   if (node.type === "AssignmentExpression") return [{ target: node.left, value: node.right }];
-  if (node.type === "CallExpression" && isObjectCall(node, "assign")) return [{ target: node.arguments[0], merged: true }];
+  if (node.type === "SwitchStatement") return [{ target: node.discriminant, compared: true }];
+  if (node.type === "CallExpression") {
+    if (isObjectCall(node, "assign")) return [{ target: node.arguments[0], merged: true }];
+    return LOOKUP_CALLS.has(memberKey(node.callee)) ? [{ target: node.arguments[0], compared: true }] : [];
+  }
   if (node.type !== "BinaryExpression" || !EQUALITY.has(node.operator) || isNothing(node.left) || isNothing(node.right)) return [];
   return [{ target: node.left, compared: true }, { target: node.right, compared: true }];
+}
+
+// The objects a node copies into another one, which is the one that is sent. `completes` says that the other one names
+// a key of the request itself or takes keys from somewhere else.
+function copiesOf(node) {
+  if (node.type === "CallExpression" && isObjectCall(node, "assign")) return node.arguments.map((source) => ({ source, completes: true }));
+  if (node.type !== "ObjectExpression") return [];
+  const spreads = node.properties.filter((p) => p.type === "SpreadElement");
+  const completes = spreads.length > 1 || node.properties.some((p) => REQUEST_KEYS.has(staticPropKey(p)));
+  return spreads.map((p) => ({ source: p.argument, completes }));
 }
 
 // The binding a member chain starts from and the path it reads: `config.keep` is `keep` of the binding `config`.
@@ -83,10 +100,22 @@ function targetOf({ target, scope }) {
   return { path, binding: node?.type === "Identifier" ? lookup(node.name, scope) : null };
 }
 
+// The binding a compared name gets its value from: a local that is read from a parameter stands for that parameter.
+function originOf(change) {
+  let { path, binding } = targetOf(change);
+  for (let step = 0; step < MAX_STEPS && binding?.kind === "value" && binding.path[0] !== EACH; step++) {
+    const from = targetOf({ target: binding.node, scope: binding.scope });
+    if (!from.binding) break;
+    path = [...from.path, ...binding.path, ...path];
+    binding = from.binding;
+  }
+  return { path, binding };
+}
+
 // Marks what cannot be read: a path that is assigned, and a parameter or a loop's name that is compared with a value,
 // because the code then treats that value in its own way.
 function markChanged(change) {
-  const { path, binding } = targetOf(change);
+  const { path, binding } = change.compared ? originOf(change) : targetOf(change);
   if (!binding?.assigned || (change.compared && binding.kind !== "param" && binding.path[0] !== EACH)) return;
   binding.assigned.push(path);
   if (change.value && !path.length) binding.literals.push(change.value);
@@ -248,8 +277,9 @@ const literalOf = (term) => (term.kind === "node" && term.node.type === "Literal
 
 // ---- the rule ----
 
-// Every load request of the run that can reload a primary data source and lose its parameters, as `{ source, line,
-// names, callers }`: the source it is written in, the primary names it can get and the calls that lead to it.
+// `reloads`: every load request of the run that can reload a primary data source and lose its parameters, as `{ source,
+// line, names, callers }`: the source it is written in, the primary names it can get and the calls that lead to it.
+// `unread`: the sources too long to search.
 // `sources` are the run's page sections and modules, `{ root, deps, primaryNames, place(line), moduleName?, returned? }`:
 // the module each import name is bound to, the primary data source names its pages declare, and how a finding names a
 // line of it.
@@ -261,14 +291,28 @@ export function recordReloads(sources) {
     index ??= callIndex(read, modules);
     return index.get(fn) || [];
   };
-  const out = [];
+  const copied = copiedLiterals(read, modules, callsOf);
+  const reloads = [];
   for (const source of read) {
-    for (const request of source.requests) {
+    for (const request of source.requests.filter((x) => !copied.has(x.node))) {
       const types = resolve(request.type, [], request.scope, modules);
       if (!types.some((t) => literalOf(t) === LOAD_REQUEST)) continue;
       const hits = unsafeUses(request, modules, callsOf);
-      if (hits.length) out.push({ source, line: lineOf(request.node), names: unique(hits.map((h) => h.name)), callers: unique(hits.filter((h) => h.call).map((h) => h.call.source.place(lineOf(h.call.node)))) });
+      if (hits.length) reloads.push({ source, line: lineOf(request.node), names: unique(hits.map((h) => h.name)), callers: unique(hits.filter((h) => h.call).map((h) => h.call.source.place(lineOf(h.call.node)))) });
     }
+  }
+  return { reloads, unread: read.filter((s) => !s.scope) };
+}
+
+// The object literals that are copied into another object: directly, through a name of this or another module, or by a
+// helper that completes the request it gets.
+function copiedLiterals(read, modules, callsOf) {
+  const out = new Set();
+  for (const { source, completes, scope } of read.flatMap((s) => s.copies)) {
+    const { binding } = targetOf({ target: source, scope });
+    const terms = resolve(source, [], scope, modules);
+    const passed = completes ? terms.filter((t) => t.kind === "param").flatMap((t) => callsOf(t.fn).flatMap((call) => argumentOf(t, call, modules))) : [];
+    for (const node of [...[...terms, ...passed].map((t) => t.node), ...(binding?.literals || [])]) out.add(node);
   }
   return out;
 }
@@ -289,35 +333,36 @@ function callIndex(read, modules) {
 }
 
 // The ways one request gets a primary name together with a config that drops the parameters, as `{ name, call }`: the
-// call that passes them, null when the request holds both. Name and config are followed as a pair, so a helper called
-// safely for the record and briefly for a list is not reported. A name is primary or not for the page or module that
-// passes it.
+// call that passes them, null when the request holds both. A name is followed together with every value the config can
+// have, so a helper called safely for the record and briefly for a list is not reported, and neither is a config that
+// only some branch of the code leaves short: which branch runs for the record cannot be read. A name is primary or not
+// for the page or module that passes it. A request with more ways than MAX_STATES counts as one that cannot be read.
 function unsafeUses(request, modules, callsOf) {
   const hits = [], queue = [], seen = new Set(), ids = new Map();
   const idOf = (node) => ids.get(node) ?? ids.set(node, ids.size).get(node);
   const keyOf = (t) => (t.kind === "param" ? [idOf(t.fn), t.index, ...t.path.map(String), ...t.fallbacks.map((f) => `${f.at}:${idOf(f.node)}:${f.before}`)].join(".") : String(literalOf(t) ?? t.kind));
   const distinct = (terms) => [...new Map(terms.map((t) => [keyOf(t), t])).values()];
-  const follow = (names, keeps, call) => {
+  const follow = (names, configs, call) => {
     const { primary } = (call || request).scope.source;
-    const dropping = distinct(keeps.filter(mayDropParameters));
+    const keeps = distinct(configs);
+    if (!keeps.every(mayDropParameters)) return;
+    const configKey = keeps.map(keyOf).join("|");
     for (const name of distinct(names.filter((t) => t.kind === "param" || primary.has(literalOf(t))))) {
-      for (const keep of dropping) {
-        const fn = [name, keep].find((t) => t.kind === "param")?.fn;
-        const state = `${keyOf(name)}|${keyOf(keep)}`;
-        if (!fn) hits.push({ name: literalOf(name), call });
-        else if (!seen.has(state)) { seen.add(state); queue.push({ name, keep, fn }); }
-      }
+      const fn = [name, ...keeps].find((t) => t.kind === "param")?.fn;
+      const state = `${keyOf(name)}|${configKey}`;
+      if (!fn) hits.push({ name: literalOf(name), call });
+      else if (!seen.has(state) && seen.size <= MAX_STATES) { seen.add(state); queue.push({ name, keeps, fn }); }
     }
   };
   follow(resolve(request.name, [], request.scope, modules), resolve(request.config, [KEEP_PARAMETERS], request.scope, modules), null);
-  for (let i = 0; i < queue.length && i < MAX_STATES; i++) {
-    const { name, keep, fn } = queue[i];
+  while (queue.length && seen.size <= MAX_STATES) {
+    const { name, keeps, fn } = queue.shift();
     for (const call of callsOf(fn)) {
       const passed = (t) => (t.kind === "param" && t.fn === fn ? argumentOf(t, call, modules) : [t]);
-      follow(passed(name), passed(keep), call);
+      follow(passed(name), keeps.flatMap(passed), call);
     }
   }
-  return hits;
+  return seen.size <= MAX_STATES ? hits : [];
 }
 
 const mayDropParameters = (t) => t.kind === "param" || t === MISSING || literalOf(t) === false;

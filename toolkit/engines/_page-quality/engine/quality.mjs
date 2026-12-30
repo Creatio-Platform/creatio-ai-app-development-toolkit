@@ -789,18 +789,33 @@ function reportSharedValues(read, report) {
 // The callers a finding names; more are counted.
 const LISTED_CALLERS = 3;
 
+// The primary data source a page model declares, as a list. The page optimizer hands the model as source text.
+function primaryNamesOf(modelConfig) {
+  const names = [];
+  if (typeof modelConfig !== "string") names.push(modelConfig?.primaryDataSourceName);
+  else {
+    const root = parseJsExpression(modelConfig);
+    if (root) walkAstBounded(root, (n) => { if (n.type === "Property" && staticPropKey(n) === "primaryDataSourceName") names.push(n.value.value); });
+  }
+  return names.filter((n) => typeof n === "string" && n);
+}
+
+const markUnreadable = (page, section) => { if (!page.unreadable.includes(section)) page.unreadable.push(section); };
+
 // A reload of a page's primary data source that loses its parameters (reload-rules.mjs), once per request, on the page
 // or the module that writes the request, with the calls that lead to it.
 function reportRecordReloads(byPage, pages, bindings, read, report) {
   const rule = QUALITY_RULES.recordReloadLosesParameters;
-  const primaryNamesOf = (key) => [pages[key]?.modelConfig?.primaryDataSourceName].filter((n) => typeof n === "string" && n);
   const keys = Object.keys(pages);
+  const primaryNames = new Map(keys.map((key) => [key, primaryNamesOf(pages[key]?.modelConfig)]));
   const sections = keys.flatMap((key) => (byPage.get(key)?.asts || []).map(({ section, ast }) => ({ root: ast, deps: bindings.get(key) || new Map(),
-    primaryNames: primaryNamesOf(key), place: (line) => `page ${codeName(key)} ${section} line ${line}`,
+    primaryNames: primaryNames.get(key), unread: () => markUnreadable(byPage.get(key), section), place: (line) => `page ${codeName(key)} ${section} line ${line}`,
     file: (line, text) => byPage.get(key).findings.push(finding(rule, section, line, text)) })));
   const modules = read.map((m) => ({ moduleName: m.name, root: m.factory.body, returned: m.returned, deps: m.argOf,
-    primaryNames: keys.flatMap(primaryNamesOf), place: (line) => `${codeName(m.name)} line ${line}`, file: (line, text) => report(m.name, rule, line, text) }));
-  for (const { source, line, names, callers } of recordReloads([...sections, ...modules])) {
+    primaryNames: keys.filter((key) => byPage.get(key)?.modules?.includes(m.name)).flatMap((key) => primaryNames.get(key)), place: (line) => `${codeName(m.name)} line ${line}`, file: (line, text) => report(m.name, rule, line, text) }));
+  const { reloads, unread } = recordReloads([...sections, ...modules]);
+  for (const source of unread) source.unread?.();
+  for (const { source, line, names, callers } of reloads) {
     const more = callers.length > LISTED_CALLERS ? ` and ${callers.length - LISTED_CALLERS} more` : "";
     const passedBy = callers.length ? `; called from ${callers.slice(0, LISTED_CALLERS).join(", ")}${more}` : "";
     source.file(line, `${codeName("crt.LoadDataRequest")} reloads ${names.map(codeName).join(", ")} without ${codeName("useLastLoadParameters: true")}, so the page reads the first record`
