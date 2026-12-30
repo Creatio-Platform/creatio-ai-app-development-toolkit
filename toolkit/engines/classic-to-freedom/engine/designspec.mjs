@@ -6779,6 +6779,7 @@ const firstString = (...vs) => vs.find((v) => typeof v === "string");
 function opCaption(o) { return firstString(o.caption, o.values?.caption); }
 // `clicked` written as a list of requests, even of one.
 const sendsRequestList = (o) => Array.isArray(o.clicked ?? o.values?.clicked);
+const listedRequests = (o) => [o.clicked ?? o.values?.clicked].flat().map((r) => r?.request).filter((r) => typeof r === "string");
 function opRequest(o) { return firstString(o.request, o.clicked?.request, o.values?.clicked?.request); }
 // One node flattened into the op list. `{name, type}` is the whole flattening for every other check; a COLLECTION
 // component keeps `columns` (grid data a name/type walk goes past) and the `items` BINDING (a string like `"$Items"`,
@@ -6807,7 +6808,7 @@ function pushWalkNode(node, out) {
   const props = { ...node.values, ...node };
   const readonly = props.readonly === true || props.readOnly === true;
   out.push({ name: node.name, type: node.type, ...(cols ? { columns: cols } : {}), ...(bound ? { items: bound } : {}), ...(attr ? { bound: attr } : {}),
-    ...(caption ? { caption } : {}), ...(request ? { request } : {}), ...(sendsRequestList(node) ? { requestList: true } : {}), ...(node.visible === false ? { visible: false } : {}), ...(typeof node.visible === "string" ? { visibleWhen: node.visible } : {}), ...(readonly ? { readonly } : {}), ...gridRowSettings(props) });
+    ...(caption ? { caption } : {}), ...(request ? { request } : {}), ...(sendsRequestList(node) ? { requestList: true, requests: listedRequests(node) } : {}), ...(node.visible === false ? { visible: false } : {}), ...(typeof node.visible === "string" ? { visibleWhen: node.visible } : {}), ...(readonly ? { readonly } : {}), ...gridRowSettings(props) });
 }
 function walkViewConfig(node, out = []) {
   if (Array.isArray(node)) { for (const n of node) { walkViewConfig(n, out); } return out; }

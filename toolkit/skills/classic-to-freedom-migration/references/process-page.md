@@ -62,7 +62,8 @@ mixin or the method that ends the step.
     `visible`, which hides it once the user has changed a field. `BackButton` is then the exit.
   - A Classic template Save that only closes the page in some step becomes `CompleteStepButton`, with
     `crt.SaveRecordRequest` when Classic saved. Remove the template's `SaveButton`: the runtime shows it on every page a
-    step opens, so it cannot be hidden.
+    step opens, so it cannot be hidden. `CompleteStepButton` saves in the closing steps too and leaves the step
+    waiting, so bind its `visible` to a page parameter the process sets.
 
   Never put `crt.ClosePageRequest` on a button that completes a step. Once the user has changed a field, it asks about
   unsaved changes instead of completing the step at once. `--verify` reports such a button as ❌.
@@ -102,16 +103,15 @@ mixin or the method that ends the step.
   - nothing on the page ends the step → either of the two.
 - **A list edited in place keeps its edits.** A Classic inline-editable grid saved each row on its own; a Freedom
   one keeps its edits until a row Save panel or the page's save stores them (`process-preconfigured-page`). When no
-  process button saves the page (its
-  buttons complete the step without saving or only close the page), the plan's *Inline-editable lists* table asks
+  process button saves the page in every step (its buttons complete the step without saving, or only close the page in
+  some step), the plan's *Inline-editable lists* table asks
   for each such list: a row Save panel (each row saved on its own, as in Classic) or a read-only list. Record the
   answer in `manifest.processPage.editableLists` (`{ "<Classic detail element>": "row-save" | "read-only" }`);
-  until then the plan is incomplete (⛔ *list edits not saved*). A list on a page whose template `SaveButton`
-  completes the step is saved with the page and needs no decision; a button that completes with save under its own
-  name sends no `crt.SaveRecordRequest`, so it saves no list edits.
+  until then the plan is incomplete (⛔ *list edits not saved*). A list on a page with a button that saves
+  and completes in every step is saved with the page and needs no decision.
 - **The page always keeps a way out:** at least one completing button and one exit that leaves the step open (the
-  Freedom template's `BackButton` / `CloseButton`), even where the Classic page removed its Close. A hide rule never
-  removes that exit.
+  Freedom template's `BackButton` / `CloseButton`; only `BackButton` when `CloseButton` ends a step), even where the
+  Classic page removed its Close. A hide rule never removes that exit.
 
 Why the element decides: the Pre-configured page process element names the buttons that complete the step, and the
 page code alone cannot end it (`process-preconfigured-page` → *How a stored button ends the step*, with the requests
@@ -242,7 +242,7 @@ The `Process page` rows of `--verify` read, besides the page itself, two fields 
 | Row | ✅ when |
 | --- | --- |
 | `[process button] …` | the button is on the page as a `crt.Button` (a `crt.MenuItem` fails) with a request the plan allows — its own request when Classic filled parameters, no `crt.SaveRecordRequest` when Classic never saved — and every re-pointed step selects a completing button with the Classic `validate` and never selects an exit |
-| way out | a completing button exists and a visible `crt.ClosePageRequest` button no step selects; on a `mixin` page the template's `SaveButton` is gone unless the plan uses it |
+| way out | a completing button exists and a visible `crt.ClosePageRequest` button no step selects; the template's `SaveButton` is gone when the plan removes it |
 | `[process step] …` | the step is re-pointed to the Freedom page in the active version and selects at least one button, each a `crt.Button` on the built page; every way out names the planned button; the record is mapped when the step passes one |
 | list edits | every list the built page edits in place has a row Save panel (`floatingEditPanel: true`) or a visible save (`SaveButton`, or a button with `crt.SaveRecordRequest`), and the user's decision on each list holds. Checked on every process page, so a list the build made editable is caught too |
 | stand check | every button was pressed from the process step with its Classic outcome, and, when the page has a list edited in place, one edited row kept its value |

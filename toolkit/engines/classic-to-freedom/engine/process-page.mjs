@@ -403,14 +403,15 @@ export function processButtonsOf(items, steps = [], resources = {}, methods = []
   };
   const methodCalls = new Map((methods || []).map((m) => [m.name, m.facts?.calls || []]));
   const isButton = (i) => i?.itemType === 5 && !i.engineOnlyStub && typeof i.handlers?.click === "string";
+  const taken = new Set((items || []).map((i) => i?.name));
   return (items || []).filter(isButton).flatMap((i) => {
     const base = { classic: i.name, freedom: freedomNameOf(i), caption: captionOf(i.caption), tag: i.tag || null, handler: i.handlers.click };
-    if (PROCESS_HANDLERS.has(i.handlers.click)) return [ownButtonOf({ ...base, ...behaviourOf(i.handlers.click, i.tag || null, steps) })];
+    if (PROCESS_HANDLERS.has(i.handlers.click)) return [ownButtonOf({ ...base, ...behaviourOf(i.handlers.click, i.tag || null, steps) }, taken)];
     const reading = readingFor(i.handlers.click);
     const decided = decisions[i.name];
     if (decided === NOT_USED || !mayEndStep(i, methodCalls, reading)) return [];
     return [ownButtonOf({ ...base, behaviour: decided || PROCESS_BEHAVIOUR.UNKNOWN, source: decided ? "custom-handler-decided" : "custom-handler", perStep: [],
-      ...(reading ? { reading } : {}) })];
+      ...(reading ? { reading } : {}) }, taken)];
   });
 }
 // Every behaviour a button has across the page and the steps.
@@ -420,10 +421,17 @@ const isCompleting = (b) => [...behavioursOf(b)].some(completesStep);
 const onlyClosesPage = (b) => behavioursOf(b).has(PROCESS_BEHAVIOUR.CLOSE_OPEN) && !isCompleting(b);
 const closesInSomeSteps = (b) => behavioursOf(b).has(PROCESS_BEHAVIOUR.CLOSE_OPEN) && isCompleting(b);
 // The template's `SaveButton` cannot be hidden in the steps it does not end: the runtime shows it on every page a step
-// opens. A button of the page's own with the same save takes its place there (`replacesSave`).
-const ownButtonOf = (b) => (b.freedom === FREEDOM_SAVE_BUTTON && closesInSomeSteps(b)
-  ? { ...b, freedom: COMPLETE_STEP_BUTTON, replacesSave: true, recordSave: behavioursOf(b).has(PROCESS_BEHAVIOUR.COMPLETE_SAVE) } : b);
+// opens. A button of the page's own takes its place there (`replacesSave`), with the same save when Classic saved
+// (`sendsSave`), under a name no element of the page has.
+function ownButtonOf(b, taken) {
+  if (b.freedom !== FREEDOM_SAVE_BUTTON || !closesInSomeSteps(b)) return b;
+  let freedom = COMPLETE_STEP_BUTTON;
+  for (let n = 2; taken.has(freedom); n++) freedom = COMPLETE_STEP_BUTTON + n;
+  taken.add(freedom);
+  return { ...b, freedom, replacesSave: true, sendsSave: behavioursOf(b).has(PROCESS_BEHAVIOUR.COMPLETE_SAVE) };
+}
 // The template's `CloseButton` closes the page, and it is hidden once the user has changed a field.
+const exitNames = (closeCompletes) => (closeCompletes ? "`BackButton`" : "`BackButton` / `CloseButton`");
 const isCompletingClose = (b) => b.freedom === FREEDOM_CLOSE_BUTTON && isCompleting(b);
 
 // The records a page on a process template loads (its `dataModels`). Classic reads them only on a page that names no
@@ -530,14 +538,19 @@ export const BUTTON_REQUEST = Object.freeze({ NONE: "none", CLOSE: "close", SAVE
 function buttonRequestOf(b) {
   if (onlyClosesPage(b)) return BUTTON_REQUEST.CLOSE;
   if (b.sets?.length) return BUTTON_REQUEST.OWN;
-  return b.recordSave ? BUTTON_REQUEST.SAVE : BUTTON_REQUEST.NONE;
+  return b.recordSave || b.sendsSave ? BUTTON_REQUEST.SAVE : BUTTON_REQUEST.NONE;
+}
+// The behaviour a button that differs by step is built for: a completing one, the saving one first when it saves.
+function builtBehaviour(b) {
+  if (!closesInSomeSteps(b)) return b.behaviour;
+  return b.sendsSave ? PROCESS_BEHAVIOUR.COMPLETE_SAVE : [...behavioursOf(b)].find(completesStep);
 }
 export function processButtonMap(info) {
   const out = new Map();
   for (const b of info?.buttons || []) {
     if (b.behaviour === PROCESS_BEHAVIOUR.UNKNOWN || b.added) continue;
     const request = buttonRequestOf(b);
-    const behaviour = closesInSomeSteps(b) ? [...behavioursOf(b)].find(completesStep) : b.behaviour;
+    const behaviour = builtBehaviour(b);
     const entry = { classic: b.classic, name: b.replacesSave || (b.item && b.freedom !== FREEDOM_SAVE_BUTTON) ? b.freedom : b.classic, captionKey: b.captionKey ?? null, handler: b.handler,
       behaviour, request, reuse: !!b.item && b.freedom === FREEDOM_SAVE_BUTTON };
     const owner = b.item || b.classic;
@@ -558,8 +571,10 @@ export const LIST_SAVE = Object.freeze({ ROW_SAVE: "row-save", READ_ONLY: "read-
 const LIST_SAVE_DECISIONS = new Set(Object.values(LIST_SAVE));
 // The page saves its lists only through the template's `SaveButton` (it sends `crt.SaveRecordRequest`), the same save
 // `--verify` looks for on the built page. A completing button built under its own name with no request completes the
-// step and saves no list edits.
-const savesThePage = (buttons) => buttons.some((b) => (b.freedom === FREEDOM_SAVE_BUTTON || b.recordSave) && behavioursOf(b).has(PROCESS_BEHAVIOUR.COMPLETE_SAVE));
+// step and saves no list edits. Nor does a save that only closes the page in some step: there the edits are lost.
+const pageSaverOf = (buttons) => buttons.find((b) => (b.freedom === FREEDOM_SAVE_BUTTON || b.recordSave)
+  && behavioursOf(b).has(PROCESS_BEHAVIOUR.COMPLETE_SAVE) && !closesInSomeSteps(b)) || null;
+const savesThePage = (buttons) => pageSaverOf(buttons) !== null;
 const LIST_SAVE_ASK = "decide with the user: a row Save panel (`floatingEditPanel: true`; Classic saved each row on its own) or a read-only list, and record it in `processPage.editableLists`";
 // The lists whose edits nothing would save: no process button saves the page and the user has not decided yet.
 const undecidedLists = (lists, pageSaves) => (pageSaves ? [] : lists.filter((l) => !l.decision));
@@ -573,20 +588,20 @@ export function withEditableLists(info, details, manifest) {
     return { list, caption: d.caption || list, decision: decided[list] || null };
   });
   const listIssues = undecidedLists(editableLists, savesThePage(info.buttons)).map((l) =>
-    `the list ${JSON.stringify(l.caption)} (${l.list}) is edited in place and no process button saves the page — ${LIST_SAVE_ASK}`);
+    `the list ${JSON.stringify(l.caption)} (${l.list}) is edited in place and no process button saves the page in every step — ${LIST_SAVE_ASK}`);
   return { ...info, editableLists, listIssues };
 }
-function listSaveText(l, pageSaves) {
+function listSaveText(l, saver, esc) {
   if (l.decision === LIST_SAVE.ROW_SAVE) return "its own row Save panel (`features.editable.floatingEditPanel: true`): each row is saved on its own, as the Classic grid did";
   if (l.decision === LIST_SAVE.READ_ONLY) return "read-only, by the user's decision: the list is not edited in place (`features.editable.enable: false`)";
-  if (pageSaves) return "saved with the page by the template's `SaveButton`, which validates, saves and completes the step";
-  return `⚠ no process button saves the page, so edits made in the list are lost — ${LIST_SAVE_ASK}`;
+  if (saver) return `saved with the page by ${saver.freedom === FREEDOM_SAVE_BUTTON ? "the template's " : ""}${code(esc(saver.freedom))}, which validates, saves and completes the step`;
+  return `⚠ no process button saves the page in every step, so edits made in the list are lost — ${LIST_SAVE_ASK}`;
 }
 function editableListLines(info, esc) {
   const lists = info.editableLists || [];
   if (!lists.length) return [];
   return ["#### Inline-editable lists", "| List | How its edits are saved |", "| --- | --- |",
-    ...lists.map((l) => `| ${esc(l.caption)} (${code(esc(l.list))}) | ${listSaveText(l, savesThePage(info.buttons))} |`), ""];
+    ...lists.map((l) => `| ${esc(l.caption)} (${code(esc(l.list))}) | ${listSaveText(l, pageSaverOf(info.buttons), esc)} |`), ""];
 }
 
 const BEHAVIOUR_TEXT = {
@@ -609,7 +624,8 @@ const SOURCE_TEXT = {
   "code-decided": "the user's decision (`processPage.handlers`)",
   "user-button": "the user's answer: no Classic button leads to this code (`processPage.completions`)",
 };
-function behaviourText(b) {
+function behaviourText(b, esc) {
+  if (behavioursOf(b).size > 1) return `differs by step — ${b.perStep.map((p) => `${code(esc(p.element || "?"))} of ${code(esc(p.process || "?"))}: ${BEHAVIOUR_TEXT[p.behaviour]}`).join("; ")}`;
   if (b.recordSave) return "validates, saves the record, completes the step";
   if (b.behaviour === PROCESS_BEHAVIOUR.UNKNOWN && b.source === "code") return b.truncated ? `⚠ may end the step; ${TOO_LONG}` : "⚠ ends the step in more than one way";
   return BEHAVIOUR_TEXT[b.behaviour] || b.behaviour;
@@ -621,15 +637,18 @@ const setsText = (sets, esc) => sets.map((x) => code(esc(x.name)) + (x.value ===
 // The button itself: the template's save button, or one with what its click sends.
 function buttonShape(b, name) {
   if (b.freedom === FREEDOM_SAVE_BUTTON) return "the template's `SaveButton`";
-  if (isCompletingClose(b)) return `the template's ${name}, changed: remove its ${code(CLOSE_PAGE_REQUEST)}, so that it has no \`clicked\` request, and replace its \`visible\`, which hides it once a field is changed`;
   const own = b.replacesSave ? "a button of its own, " : "";
-  return `${own}${name} with ${b.recordSave ? code(SAVE_RECORD_REQUEST) : "no `clicked` request"}`;
+  return `${own}${name} with ${b.recordSave || b.sendsSave ? code(SAVE_RECORD_REQUEST) : "no `clicked` request"}`;
 }
+// What the template gives its `CloseButton` and a completing one must lose.
+const templateCloseText = (b) => (isCompletingClose(b)
+  ? `; ⚠ it is the template's button: remove its own ${code(CLOSE_PAGE_REQUEST)}, and replace its \`visible\`, which hides it once a field is changed` : "");
 function perStepMappingText(b, name) {
-  const mapping = `${buttonShape(b, name)}; selected as completing only in the steps whose \`Buttons\` complete it, each with its own \`validate\``;
+  const mapping = `${buttonShape(b, name)}; selected as completing only in the steps whose \`Buttons\` complete it, each with its own \`validate\`${templateCloseText(b)}`;
   if (!closesInSomeSteps(b)) return mapping;
-  const exit = isCompletingClose(b) ? "`BackButton`" : "`BackButton` / `CloseButton`";
-  return `${mapping}; ⚠ in the other steps a separate button closes the page: the page's exit (${exit} with ${code(CLOSE_PAGE_REQUEST)}). ${name} does nothing there, so hide it in those steps by a page parameter the process sets`;
+  const exit = exitNames(isCompletingClose(b));
+  const there = b.sendsSave ? "still saves there and leaves the step waiting" : "does nothing there";
+  return `${mapping}; ⚠ in the other steps a separate button closes the page: the page's exit (${exit} with ${code(CLOSE_PAGE_REQUEST)}). ${name} ${there}, so hide it in those steps by a page parameter the process sets`;
 }
 function fillsText(sets, esc) {
   const parameters = sets.filter((x) => !x.column), columns = sets.filter((x) => x.column);
@@ -645,7 +664,7 @@ function codeMappingText(b, name, esc) {
   if (b.behaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN) return routedMappingText(b, name);
   const added = b.added ? "a new button " : "";
   const place = b.menuOf ? ` (a button of its own: a step is ended by a \`crt.Button\`, never by a menu item of ${code(esc(b.menuOf))})` : "";
-  const validate = `selected as completing in the process element, \`validate: ${expectedValidate(b.behaviour)}\``;
+  const validate = `selected as completing in the process element, \`validate: ${expectedValidate(b.behaviour)}\`${templateCloseText(b)}`;
   if (b.sets.length) {
     const save = b.recordSave ? ` and sends ${code(SAVE_RECORD_REQUEST)}` : "";
     return `${added}${name}${place} with a page request of its own that sets ${fillsText(b.sets, esc)}${save}; ${validate}`;
@@ -680,7 +699,7 @@ function routedMappingText(b, name) {
   if (b.behaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN)
     return `${name} with ${code(CLOSE_PAGE_REQUEST)}; NOT selected as completing in the process element`;
   const validate = expectedValidate(b.behaviour) ? "true" : "false";
-  return `${buttonShape(b, name)}; selected as completing in the process element, \`validate: ${validate}\``;
+  return `${buttonShape(b, name)}; selected as completing in the process element, \`validate: ${validate}\`${templateCloseText(b)}`;
 }
 // A step's re-point verdict for the plan: what the build does with it.
 function stepCall(s, esc) {
@@ -696,7 +715,7 @@ function stepCall(s, esc) {
 }
 function buttonRow(b, esc) {
   const tag = b.tag ? code(esc(b.tag)) : "—";
-  return `| ${esc(b.caption || b.classic)} (${code(esc(b.classic))}) | ${tag} | ${behaviourText(b)} | ${buttonSourceText(b.source)} | ${freedomMappingText(b, esc)} |`;
+  return `| ${esc(b.caption || b.classic)} (${code(esc(b.classic))}) | ${tag} | ${behaviourText(b, esc)} | ${buttonSourceText(b.source)} | ${freedomMappingText(b, esc)} |`;
 }
 function stepsPlanLines(info, esc) {
   if (!info.stepsResolved) return ["- ⚠ not recorded — search for the processes and steps that open this page, or ask the user when clio has no such command (see the ⛔ banner)", ""];
@@ -763,7 +782,7 @@ export function processPagePlanLines(info, esc) {
     ...info.buttons.map((b) => buttonRow(b, esc)),
   ];
   if (!info.buttons.length) L.push("| — | — | ⚠ the page has no process button left | — | add a completing button: a step nothing completes waits forever |");
-  L.push("", `The built page keeps at least one completing button and one exit that leaves the step open (the template's \`BackButton\` / \`CloseButton\` with ${code(CLOSE_PAGE_REQUEST)}), even where the Classic page removed its own Close.`, "");
+  L.push("", `The built page keeps at least one completing button and one exit that leaves the step open (the template's ${exitNames(info.buttons.some(isCompletingClose))} with ${code(CLOSE_PAGE_REQUEST)}), even where the Classic page removed its own Close.`, "");
   if (dropsSaveButton(info)) L.push("Remove the Freedom template's `SaveButton`: the runtime shows it on every page a process step opens, and here it would save the record without ending the step.", "");
   L.push(...editableListLines(info, esc), "#### Process steps to re-point", ...stepsPlanLines(info, esc));
   return L;
@@ -783,9 +802,9 @@ export function processPageRows(info, esc) {
   if (!info) return [];
   const lists = info.editableLists || [];
   const buttonRows = info.buttons.map((b) => ({ deliverableId: `process-button:${b.classic}`,
-    label: `[process button] ${esc(b.caption || b.classic)} — ${behaviourText(b)} → ${code(esc(b.freedom))}`,
+    label: `[process button] ${esc(b.caption || b.classic)} — ${behaviourText(b, esc)} → ${code(esc(b.freedom))}`,
     vk: { type: "processbutton", freedom: b.freedom, behaviour: b.behaviour, perStep: b.perStep || [], ...(b.sets?.length ? { sets: b.sets } : {}),
-      ...(b.recordSave ? { recordSave: true } : {}) } }));
+      ...(b.recordSave ? { recordSave: true } : {}), ...(b.sendsSave ? { sendsSave: true } : {}) } }));
   const stepRows = info.steps.map((s) => ({ deliverableId: `process-step:${s.process}:${s.element}`,
     label: `[process step] ${code(esc(s.process || "?"))} / ${code(esc(s.element || "?"))} — re-point the Pre-configured page element to the Freedom page`,
     vk: { type: "processstep", process: s.process, element: s.element, consent: stepConsent(s), manual: s.move.manual.map((m) => m.why), branches: s.move.branches,
@@ -794,7 +813,7 @@ export function processPageRows(info, esc) {
     label: "[process step] none named — hand over the manual re-pointing steps", vk: { type: "processstep", consent: "none" } });
   return [...buttonRows,
     { deliverableId: "process-exit", label: "The page keeps a completing button and an exit that leaves the process step open",
-      vk: { type: "processexit", completing: info.completing, undecided: info.undecided, ...(dropsSaveButton(info) ? { noSaveButton: true } : {}) } },
+      vk: { type: "processexit", completing: info.completing, undecided: info.undecided, ...(dropsSaveButton(info) ? { noSaveButton: true } : {}), ...(info.buttons.some(isCompletingClose) ? { closeCompletes: true } : {}) } },
     { deliverableId: "process-list-edits", label: "Edits made in a list on the page are saved: by the list's row Save panel, by a save the user can reach, or the list is read-only",
       vk: { type: "processlistedits", lists, pageSaves: savesThePage(info.buttons) } },
     ...stepRows,
@@ -815,8 +834,9 @@ const builtButton = (ctx, name) => {
   const named = buttonOps(ctx).filter((o) => o.name === name);
   return named.find(isButtonOp) || named[0] || null;
 };
-// The walked op list carries each node's request flat (designspec `pushWalkNode`).
-const requestOf = (o) => (typeof o.request === "string" ? o.request : null);
+// The walked op list carries each node's request flat, and the names of a list of them (designspec `pushWalkNode`). The
+// runtime sends every request of a list before it completes the step.
+const requestsOf = (o) => o.requests || (typeof o.request === "string" ? [o.request] : []);
 // The behaviour a re-pointed step holds the button to: its own `Buttons` entry when one was recorded, else the page's.
 export const stepBehaviour = (vk, s) => (vk.perStep || []).find((p) => p.process === s.process && p.element === s.element)?.behaviour || vk.behaviour;
 // `absentEntry` is designspec's answer for a page nobody fetched, so these rows block like every other one; `esc`
@@ -828,31 +848,38 @@ function pageUnreadable(ctx, what, { absentEntry }) {
 }
 // The page side of one button: a button that only closes the page needs `crt.ClosePageRequest`; one that completes a step
 // may declare no request or a request the process designer accepts, except that one.
-function buttonRequestVerdict(vk, request, name, esc) {
+function buttonRequestVerdict(vk, requests, name, esc) {
   const closes = onlyClosesPage(vk);
-  const declared = request ? code(esc(request)) : "no request";
-  if (closes && request !== CLOSE_PAGE_REQUEST) return [VERIFY, `${name} must close the page with ${code(CLOSE_PAGE_REQUEST)} (it declares ${declared})`, "unverified"];
+  const declared = declaredText(requests, esc);
+  if (closes && !requests.includes(CLOSE_PAGE_REQUEST)) return [VERIFY, `${name} must close the page with ${code(CLOSE_PAGE_REQUEST)} (it declares ${declared})`, "unverified"];
   if (closes) return null;
-  if (vk.sets?.length) return ownRequestVerdict(vk, request, name, esc);
-  if (vk.recordSave && request !== SAVE_RECORD_REQUEST)
-    return [MISSING, `${name} declares ${declared}; Classic saved the record before it completed the step — send ${code(SAVE_RECORD_REQUEST)}`, "missing"];
-  if (RETURNS_ONLY.has(vk.behaviour) && request === SAVE_RECORD_REQUEST)
+  return completingRequestVerdict(vk, requests, name, esc);
+}
+const declaredText = (requests, esc) => (requests.length ? codeList(requests, esc) : "no request");
+function completingRequestVerdict(vk, requests, name, esc) {
+  const declared = declaredText(requests, esc);
+  const own = vk.sets?.length ? ownRequestVerdict(vk, requests, name, esc) : null;
+  if (own) return own;
+  if (!vk.sets?.length && (vk.recordSave || vk.sendsSave) && !requests.includes(SAVE_RECORD_REQUEST))
+    return [MISSING, `${name} declares ${declared}; Classic saved ${vk.recordSave ? "the record " : ""}before it completed the step — send ${code(SAVE_RECORD_REQUEST)}`, "missing"];
+  if (!vk.sets?.length && RETURNS_ONLY.has(vk.behaviour) && requests.includes(SAVE_RECORD_REQUEST))
     return [MISSING, `${name} declares ${declared}, which writes the record; Classic returned the page parameters and never saved it`, "missing"];
-  if (request === CLOSE_PAGE_REQUEST) {
+  if (requests.includes(CLOSE_PAGE_REQUEST)) {
     const other = closesInSomeSteps(vk) ? "; in the steps where Classic only closed the page, the page's exit button closes it" : "";
-    return [MISSING, `${name} completes the step but declares ${declared}: once the user has changed a field, it asks about unsaved changes instead of completing the step at once — declare no request${other}`, "missing"];
+    const instead = vk.sets?.length ? "send a request of its own that sets the values" : "declare no request";
+    return [MISSING, `${name} completes the step but declares ${declared}: once the user has changed a field, it asks about unsaved changes instead of completing the step at once — ${requests.length > 1 ? `remove ${code(CLOSE_PAGE_REQUEST)}` : instead}${other}`, "missing"];
   }
   // A request the process designer does not accept leaves the step with no completing candidate for this button.
-  if (request && !COMPLETING_REQUESTS.includes(request))
+  if (!vk.sets?.length && requests.length && !requests.some((r) => COMPLETING_REQUESTS.includes(r)))
     return [MISSING, `${name} declares ${declared}, which the process designer does not accept on a completing button — declare no request`, "missing"];
   return null;
 }
 const RETURNS_ONLY = new Set([PROCESS_BEHAVIOUR.COMPLETE_RETURN, PROCESS_BEHAVIOUR.COMPLETE_RETURN_UNCHECKED]);
 // A button that fills page parameters needs a request of the page's own for it: the runtime appends the completion after
 // whatever the button declares, so the parameters are set when they go back to the process.
-function ownRequestVerdict(vk, request, name, esc) {
-  if (request && !COMPLETING_REQUESTS.includes(request)) return null;
-  const declared = request ? code(esc(request)) : "no request";
+function ownRequestVerdict(vk, requests, name, esc) {
+  if (requests.some((r) => !COMPLETING_REQUESTS.includes(r))) return null;
+  const declared = declaredText(requests, esc);
   if (vk.sets.every((x) => x.unconfirmed))
     return [VERIFY, `${name} declares ${declared}; Classic sets ${setsText(vk.sets, esc)} before it completes the step — read whether that is a page parameter or a column of the page's object, record the step's \`pageParameters\` and the object's \`entityColumns\`, and re-run \`--plan\``, "unverified"];
   const lost = vk.sets.every((x) => x.column) ? "the record would be saved without them" : "the process would read an empty value";
@@ -883,16 +910,19 @@ function resolveProcessButtonVk(vk, ctx, helpers) {
   const op = builtButton(ctx, vk.freedom);
   if (!op) return [MISSING, `button ${name} is not on the built page`, "missing"];
   if (!isButtonOp(op)) return [MISSING, `${name} is a ${code(esc(op.type))}: the runtime ends the step only from a ${code(BUTTON_TYPE)}`, "missing"];
-  const request = requestOf(op);
-  const pageVerdict = buttonRequestVerdict(vk, request, name, esc);
+  const requests = requestsOf(op);
+  const pageVerdict = buttonRequestVerdict(vk, requests, name, esc);
   if (pageVerdict) return pageVerdict;
   if (isCompletingClose(vk) && op.visibleWhen?.includes(UNSAVED_DATA_ATTRIBUTE))
-    return [MISSING, `${name} completes the step but keeps the template's \`visible\` (${code(esc(op.visibleWhen))}): it is hidden once the user has changed a field — replace it`, "missing"];
+    return [MISSING, `${name} completes the step but keeps the template's \`visible\`: it is hidden once the user has changed a field — replace it`, "missing"];
   const steps = builtSteps(ctx);
   const wrong = steps.map((s) => stepSelectionProblem(vk, s, esc)).filter(Boolean);
   if (wrong.length) return [MISSING, wrong.join("; "), "missing"];
+  // Every step selects it as it should, and yet the user can press it where Classic only closed the page.
+  if (!op.visibleWhen && steps.some((s) => stepBehaviour(vk, s) === PROCESS_BEHAVIOUR.CLOSE_OPEN) && closesInSomeSteps(vk))
+    return [VERIFY, `${name} is shown in every step, and in ${codeList(steps.filter((s) => stepBehaviour(vk, s) === PROCESS_BEHAVIOUR.CLOSE_OPEN).map((s) => s.element), esc)} it ${vk.sendsSave ? "saves and leaves the step waiting" : "does nothing"} — bind its \`visible\` to a page parameter the process sets`, "unverified"];
   const stepNote = steps.length ? `, selected as each step's element says in ${steps.length} re-pointed step(s)` : "";
-  const declared = request ? " with " + code(esc(request)) : " with no request";
+  const declared = ` with ${declaredText(requests, esc)}`;
   return [DONE, `${name} on the page${declared}${stepNote}`, "ok"];
 }
 // The way out: a completing button, and a button that closes the page without any re-pointed step selecting it.
@@ -903,9 +933,9 @@ function resolveProcessExitVk(vk, ctx, helpers) {
   const unreadable = pageUnreadable(ctx, "the exit button", helpers);
   if (unreadable) return unreadable;
   const steps = builtSteps(ctx);
-  const exits = buttonOps(ctx).filter((o) => requestOf(o) === CLOSE_PAGE_REQUEST && o.visible !== false
+  const exits = buttonOps(ctx).filter((o) => requestsOf(o).includes(CLOSE_PAGE_REQUEST) && o.visible !== false
     && !steps.some((s) => selectedIn(s, o.name)));
-  if (!exits.length) return [MISSING, `no visible button closes the page with ${code(CLOSE_PAGE_REQUEST)} while leaving the step open — keep the template's BackButton or CloseButton`, "missing"];
+  if (!exits.length) return [MISSING, `no visible button closes the page with ${code(CLOSE_PAGE_REQUEST)} while leaving the step open — keep the template's ${vk.closeCompletes ? "BackButton" : "BackButton or CloseButton"}`, "missing"];
   if (vk.noSaveButton && buttonOps(ctx).some((o) => o.name === FREEDOM_SAVE_BUTTON && o.type === BUTTON_TYPE))
     return [MISSING, "the page keeps the template's `SaveButton`: the runtime shows it on every page a process step opens, and here it saves the record without ending the step — remove it", "missing"];
   return [DONE, `exit: ${codeList(exits.map((o) => o.name), helpers.esc)}`, "ok"];
@@ -995,7 +1025,7 @@ function resolveProcessStandVk(vk, ctx, { esc }) {
 // Edits made in a list on the page: every list the built page edits in place has its own row Save panel or a save the
 // user can reach, and the user's decision on each list the plan named holds. Checked on every process page, so a list
 // the build made editable is caught even when the Classic list was not.
-const savesFrom = (o) => o.visible !== false && (o.name === FREEDOM_SAVE_BUTTON || requestOf(o) === SAVE_RECORD_REQUEST);
+const savesFrom = (o) => o.visible !== false && (o.name === FREEDOM_SAVE_BUTTON || requestsOf(o).includes(SAVE_RECORD_REQUEST));
 const gridNames = (grids) => grids.map((g) => g.name);
 function listDecisionProblem(vk, grids, esc) {
   const decisions = new Set((vk.lists || []).map((l) => l.decision));
@@ -1010,7 +1040,7 @@ function resolveProcessListEditsVk(vk, ctx, helpers) {
   const lists = vk.lists || [];
   const undecided = undecidedLists(lists, vk.pageSaves);
   if (undecided.length)
-    return [VERIFY, `no process button saves the page, so edits made in ${codeList(undecided.map((l) => l.caption), esc)} are lost — ${LIST_SAVE_ASK}, then re-run \`--plan\``, "unverified"];
+    return [VERIFY, `no process button saves the page in every step, so edits made in ${codeList(undecided.map((l) => l.caption), esc)} are lost — ${LIST_SAVE_ASK}, then re-run \`--plan\``, "unverified"];
   const unreadable = pageUnreadable(ctx, "the page's lists", helpers);
   if (unreadable) return unreadable;
   const ops = buttonOps(ctx);

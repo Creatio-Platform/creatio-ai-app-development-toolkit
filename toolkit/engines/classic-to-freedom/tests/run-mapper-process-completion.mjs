@@ -481,6 +481,15 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   check("process completion (CLI): --plan with an open question exits 2 and stderr names it",
     () => cli.status === 2 && /what ends the process step is not settled: the page's method `onDone`/.test(cli.stderr || ""), () => ({ status: cli.status, stderr: (cli.stderr || "").slice(0, 600) }));
 
+  // ---- the template's Close that ends the step ----
+  const ENDING_CLOSE = { entity: "UsrClaim", methods: "onCloseClick: function() { this.completeExecution(); }" };
+  const closeView = (visible) => [{ name: "CloseButton", type: "crt.Button", visible }, BACK];
+  check("process completion: the plan names what a completing template Close loses, and verify asks for the same",
+    () => [true, false].every((mixin) => { const parts = { ...ENDING_CLOSE, mixin };
+      return /`CloseButton` with no `clicked` request.*remove its own `crt.ClosePageRequest`, and replace its `visible`/.test(run(parts).plan)
+        && /❌ MISSING.*keeps the template's/.test(buttonRow(parts, closeView("$HasUnsavedData | crt.InvertBooleanValue"))) && !/❌/.test(buttonRow(parts, closeView(true))); }),
+    () => [only(run(ENDING_CLOSE)), run(ENDING_CLOSE).plan.split("\n").filter((l) => /CloseButton/.test(l)), buttonRow(ENDING_CLOSE, closeView(true))]);
+
   // ---- the recipe of a step the run did not re-point ----
   const ending = { validated: "if (this.validate()) { this.acceptProcessElement(); }", unchecked: "this.acceptProcessElement();", closed: "this.onCloseClick();" };
   const endMethods = Object.entries(ending).map(([k, code]) => `${k}: function() { ${code} }`).join(", ");
