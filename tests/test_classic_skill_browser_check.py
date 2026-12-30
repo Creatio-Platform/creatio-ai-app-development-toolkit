@@ -328,6 +328,31 @@ class BrowserQuestionTests(unittest.TestCase):
         self.assertIn("`code: browser-not-found`", self.text)
 
 
+class ListRowsAfterActionTests(unittest.TestCase):
+    """A check that clicks an action which changes rows of a list compares the rows themselves."""
+
+    def setUp(self):
+        self.text = flat(section(read(BROWSER_CHECK), "## The same list rows before and after", "\n## "))
+
+    def test_the_rows_are_counted_and_named_before_and_after(self):
+        self.assertIn("note how many rows the list shows and which ones", self.text)
+        self.assertIn("read the rows from the page again", self.text)
+
+    def test_the_action_runs_on_one_row_and_on_all_rows(self):
+        self.assertIn("more than one row", self.text)
+        self.assertRegex(self.text, r"with ONE row selected[^.]*with ALL rows selected")
+
+    def test_the_saved_data_is_not_taken_as_proof(self):
+        self.assertIn("the database proves nothing about the list", self.text)
+
+    def test_a_row_the_action_filters_out_is_not_a_defect(self):
+        self.assertRegex(self.text, r"stops matching the list's own filter[^.]*is not a defect")
+
+    def test_the_rule_is_pointed_at_and_not_restated(self):
+        self.assertIn("`page-schema-code-architecture`", self.text)
+        self.assertNotIn("useLastLoadParameters", self.text)
+
+
 class LastSaveRuleTests(unittest.TestCase):
     """A page counts as exercised on a check made after its LAST SAVE, as the result report decides it."""
 
