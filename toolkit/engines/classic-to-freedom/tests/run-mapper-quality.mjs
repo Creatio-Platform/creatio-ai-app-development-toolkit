@@ -16,6 +16,7 @@ import { createdModuleNames, unreadableImports } from "../engine/tasks.mjs";
 import { assembleBuilt } from "../engine/assemble.mjs";
 import { runServerCodeChecks } from "./run-mapper-server-code.mjs";
 import { runReloadRuleChecks } from "./run-mapper-reload-rules.mjs";
+import { runListReloadChecks } from "./run-mapper-list-reload.mjs";
 import { stepsOf, reimplementedExports } from "../../_page-quality/engine/nearcopy.mjs";
 import { parseJsExpression } from "../engine/engine.mjs";
 
@@ -1085,6 +1086,7 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
 
   runServerCodeChecks({ check, renderVerify, result, opts, built });
   runReloadRuleChecks({ check, renderVerify, result, opts, fixtures: FIX });
+  runListReloadChecks({ check, renderVerify, result, opts, fixtures: FIX });
 
   const engineSource = (file) => fs.readFileSync(new URL(`../../_page-quality/engine/${file}`, import.meta.url), "utf8");
   const importsOf = (src) => [...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
