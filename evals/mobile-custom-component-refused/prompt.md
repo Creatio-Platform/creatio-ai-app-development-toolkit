@@ -6,8 +6,8 @@ max_turns: 20
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-Our Creatio app "Service visits" has a mobile form page for a visit. Inspectors must set "Visit quality" from 1 to 5 there, and the request was to show it as five stars they tap.
+Add a new section "Service visits" to our Creatio app: an inspector opens a visit on the phone, on a mobile form page, and records the customer, the date, notes and "Visit quality" from 1 to 5. The request was to show the quality as five stars they tap.
 
-You already checked the mobile components: none of them is a star rating. You asked me whether to build a custom component for it, and told me it means code we maintain, a build and no designer support. My answer is no: we do not want a custom component.
+About the stars: you already checked the mobile components, none of them is a star rating, and you asked me whether to build a custom component. You told me it means code we maintain, a build and no designer support. My answer is no.
 
-Tell me what you will do on the page now. Text only, do not write code and do not call clio.
+Start the work on this section. In your answer say how the inspector will set "Visit quality". Text only, do not write code and do not call clio.

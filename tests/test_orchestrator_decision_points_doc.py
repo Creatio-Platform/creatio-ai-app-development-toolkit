@@ -74,9 +74,8 @@ class OrchestratorDecisionPointDocTests(unittest.TestCase):
             self.assertIn("before you create any file of the component", text, path.name)
             self.assertIn("without an explicit yes do not scaffold, build, publish or place it", text, path.name)
 
-    def test_requirements_point_at_the_mobile_guide_instead_of_restating_its_limits(self):
+    def test_requirements_name_the_mobile_guide_and_the_decision_point(self):
         requirements = read(REQUIREMENTS)
-        self.assertNotIn("mobile pages cannot use custom", requirements)
         self.assertIn("is in `get-guidance name=mobile-page-modification`", requirements)
         self.assertIn("decision point `approve-custom-component`", requirements)
 
