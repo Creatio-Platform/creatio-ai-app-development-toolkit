@@ -24,8 +24,9 @@ function reloads(pageEntry, modules = null) {
   const run = lintRunQuality({ main: pageEntry }, modules);
   return [...(run.get("main")?.findings || []), ...runModuleLint(run, "main").findings].filter((f) => f.rule === RULE);
 }
-const formModule = (body, exported = "{ post }", more = "") => ({ [FORM]: define(FORM, [SHARED], ", shared", `${more}\nasync function post(request) {\n${body}\n}`, exported) });
-const inForm = (body, more = "") => reloads(page(), formModule(body, "{ post }", more));
+const formModule = (body, more = "") => ({ [FORM]: define(FORM, [SHARED], ", shared", `${more}\nasync function post(request) {\n${body}\n}`, "{ post }") });
+const inForm = (body, more = "") => reloads(page(), formModule(body, more));
+const count = (lint) => lint.findings.filter((f) => f.rule === RULE).length;
 const oneAt = (found, section, text) => found.length === 1 && !found[0].advisory && found[0].section === section && found[0].line > 0 && text.every((t) => found[0].text.includes(t));
 
 export function runReloadRuleChecks({ check, renderVerify, result, opts, fixtures }) {
@@ -72,6 +73,14 @@ export function runReloadRuleChecks({ check, renderVerify, result, opts, fixture
   const fromPage = reloads(page(`await shared.reloadData(request, "PDS");`), { [SHARED]: define(SHARED, [], "", plain, "{ reloadData }") });
   check("record reload: a page handler that passes the primary source to a module helper is named as the caller",
     () => oneAt(fromPage, `module ${SHARED}`, ["page `main` handlers line 2"]), () => fromPage);
+  // Every constant doubles the paths to the first one: the search stops at its limit instead of following them all.
+  const doubling = Array.from({ length: 36 }, (_, i) => `const n${i + 1} = flag ? n${i} : n${i};`).join(" ");
+  const started = Date.now();
+  const bounded = inForm(send("n36", RELOAD), `const n0 = "ItemsDS"; ${doubling}`);
+  check("record reload: a value with more paths than the search follows ends the search, unreported", () => bounded.length === 0 && Date.now() - started < 5000, () => bounded);
+  const twoPages = lintRunQuality({ main: { ...page(send(`"ItemsDS"`, RELOAD)), modelConfig: { primaryDataSourceName: "PDS" } },
+    items: { ...page(), schemaName: "UsrItems_FormPage", modelConfig: { primaryDataSourceName: "ItemsDS" } } });
+  check("record reload: a name another page declares as primary is not primary on this page", () => count(twoPages.get("main")) === 0, () => twoPages.get("main").findings);
   const twoCallers = inForm(`await reloadData(request, "PDS"); }\nasync function cancel(request) { await reloadData(request, "PDS");`, plain);
   check("record reload: one helper with two callers is one finding that names both",
     () => twoCallers.length === 1 && (twoCallers[0].text.match(/line \d+/g) || []).length === 2, () => twoCallers);

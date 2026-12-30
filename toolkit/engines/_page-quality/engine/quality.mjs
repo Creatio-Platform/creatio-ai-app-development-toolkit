@@ -24,7 +24,7 @@ import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFu
 import { GUID_RE, bundleDeps, importedModulesOf, moduleSection } from "./bundle.mjs";
 import { nearCopies, literalConstantsOf, reimplementedExports, bindingNames } from "./nearcopy.mjs";
 import { SDK_SURFACE_RULE, undocumentedSdkFindings } from "./runtime-rules.mjs";
-import { DEFAULT_PRIMARY_SOURCE, RECORD_RELOAD_RULE, recordReloads } from "./reload-rules.mjs";
+import { RECORD_RELOAD_RULE, recordReloads } from "./reload-rules.mjs";
 import { CLIO_RULES, UNKNOWN_CLIO_RULE, clioRunOf, applyClioPolicy, unparsedFiles } from "./clio-lint.mjs";
 
 export const QUALITY_RULES = Object.freeze({
@@ -92,6 +92,7 @@ export const QUALITY_ROW_RULES = Object.freeze([
 export const CLIO_ROW_RULES = Object.freeze(new Set([...Object.values(CLIO_RULES), UNKNOWN_CLIO_RULE]));
 
 // The rules that read the run's module bodies (`built.modules`); without them these rows say nothing was checked.
+// The record-reload rule reads the page's own code too, whatever modules were filed.
 export const MODULE_BODY_RULES = Object.freeze([QUALITY_RULES.duplicateAcrossModules, QUALITY_RULES.sharedValueInTwoModules,
   QUALITY_RULES.unusedModuleExport, QUALITY_RULES.wrappedCallInlined, QUALITY_RULES.sharedExportReimplemented, QUALITY_RULES.recordReloadLosesParameters]);
 
@@ -152,8 +153,7 @@ function lintSection(src, section, page, planCodes) {
   const comments = [];
   const ast = parseJsExpression(src, { locations: true, onComment: comments });
   if (!ast) { page.unreadable.push(section); return; }
-  page.asts.push(ast);
-  if (section === "handlers") page.handlersAst = ast;
+  page.asts.push({ section, ast });
   if (section === "handlers" && ast.type === "ArrayExpression") lintHandlers(ast, page);
   lintTree(ast, comments, section, page, planCodes);
 }
@@ -456,7 +456,7 @@ const MIN_COPIED_HANDLER_NODES = 15;
 const MIN_UNBOUND_COPIED_HANDLER_NODES = 40;
 
 function emptyPageLint() {
-  return { findings: [], helpers: [], unreadable: [], handlerShapes: [], asts: [], handlersAst: null, notChecked: [] };
+  return { findings: [], helpers: [], unreadable: [], handlerShapes: [], asts: [], notChecked: [] };
 }
 
 // The module record of one page: the module findings filed there, and the modules that could not be read.
@@ -792,17 +792,19 @@ const LISTED_CALLERS = 3;
 // A reload of a page's primary data source that loses its parameters (reload-rules.mjs), once per request, on the page
 // or the module that writes the request, with the places that pass the primary name to it.
 function reportRecordReloads(byPage, pages, bindings, read, report) {
-  const primary = new Set([DEFAULT_PRIMARY_SOURCE, ...Object.values(pages).map((p) => p?.modelConfig?.primaryDataSourceName).filter((n) => typeof n === "string" && n)]);
-  const handlers = Object.keys(pages).filter((key) => byPage.get(key)?.handlersAst).map((key) => ({ pageKey: key, root: byPage.get(key).handlersAst,
-    deps: bindings.get(key) || new Map(), place: (line) => `page ${codeName(key)} handlers line ${line}` }));
-  const modules = read.map((m) => ({ moduleName: m.name, root: m.factory.body, returned: m.returned, deps: m.argOf, place: (line) => `${codeName(m.name)} line ${line}` }));
-  for (const { source, line, names, callers } of recordReloads([...handlers, ...modules], primary)) {
+  const rule = QUALITY_RULES.recordReloadLosesParameters;
+  const primaryNamesOf = (key) => [pages[key]?.modelConfig?.primaryDataSourceName].filter((n) => typeof n === "string" && n);
+  const keys = Object.keys(pages);
+  const sections = keys.flatMap((key) => (byPage.get(key)?.asts || []).map(({ section, ast }) => ({ root: ast, deps: bindings.get(key) || new Map(),
+    primaryNames: primaryNamesOf(key), place: (line) => `page ${codeName(key)} ${section} line ${line}`,
+    file: (line, text) => byPage.get(key).findings.push(finding(rule, section, line, text)) })));
+  const modules = read.map((m) => ({ moduleName: m.name, root: m.factory.body, returned: m.returned, deps: m.argOf,
+    primaryNames: keys.flatMap(primaryNamesOf), place: (line) => `${codeName(m.name)} line ${line}`, file: (line, text) => report(m.name, rule, line, text) }));
+  for (const { source, line, names, callers } of recordReloads([...sections, ...modules])) {
     const more = callers.length > LISTED_CALLERS ? ` and ${callers.length - LISTED_CALLERS} more` : "";
     const passedBy = callers.length ? `; the name comes from ${callers.slice(0, LISTED_CALLERS).join(", ")}${more}` : "";
-    const text = `${codeName("crt.LoadDataRequest")} reloads ${names.map(codeName).join(", ")} without ${codeName("useLastLoadParameters: true")}, so the page reads the first record`
-      + ` of its object and saves into it — add it to the request's ${codeName("config")}, or send ${codeName("refreshDataConfig")} with ${codeName("RefreshSpecific")}${passedBy}`;
-    if (source.moduleName) report(source.moduleName, QUALITY_RULES.recordReloadLosesParameters, line, text);
-    else byPage.get(source.pageKey).findings.push(finding(QUALITY_RULES.recordReloadLosesParameters, "handlers", line, text));
+    source.file(line, `${codeName("crt.LoadDataRequest")} reloads ${names.map(codeName).join(", ")} without ${codeName("useLastLoadParameters: true")}, so the page reads the first record`
+      + ` of its object and saves into it — add it to the request's ${codeName("config")}, or send ${codeName("refreshDataConfig")} with ${codeName("RefreshSpecific")}${passedBy}`);
   }
 }
 
@@ -812,7 +814,7 @@ function reportRecordReloads(byPage, pages, bindings, read, report) {
 function importerFacts(pages, byPage, bindings, read) {
   const out = [];
   for (const key of Object.keys(pages)) {
-    for (const ast of byPage.get(key)?.asts || []) out.push({ name: null, page: key, bound: bindings.get(key), ...treeFacts(ast) });
+    for (const { ast } of byPage.get(key)?.asts || []) out.push({ name: null, page: key, bound: bindings.get(key), ...treeFacts(ast) });
   }
   for (const m of read) out.push({ name: m.name, bound: m.argOf, members: m.members, handedOn: m.handedOn, calls: m.calls });
   return out;

@@ -7,11 +7,12 @@
 // dataSourceName)` helper in its shared module and calls it from the pages. So both values are followed through
 // constants, parameters, loops and the exports of the run's modules (`resolve`). A value that cannot be read is never
 // reported. Nothing is evaluated.
-import { childNodesOf, isFunction, lineOf, staticPropKey, walkAstBounded, MAX_WALK_DEPTH } from "./ast.mjs";
+import { childNodesOf, isFunction, lineOf, staticPropKey, walkAstBounded } from "./ast.mjs";
 import { memberKey } from "./bundle.mjs";
 
 export const RECORD_RELOAD_RULE = "record-reload-loses-parameters";
-export const DEFAULT_PRIMARY_SOURCE = "PDS";
+// The name the page templates give the primary data source.
+const DEFAULT_PRIMARY_SOURCE = "PDS";
 
 const LOAD_REQUEST = "crt.LoadDataRequest";
 const KEEP_PARAMETERS = "useLastLoadParameters";
@@ -20,8 +21,10 @@ const SAFE_KEYS = ["parameters", "refreshDataConfig"];
 // A path step that stands for every element of a list.
 const EACH = Symbol("each element");
 const LIST_CALLBACKS = new Set(["map", "forEach", "flatMap", "filter", "some", "every"]);
+// Limits of the search. A value past any of them counts as one that cannot be read.
 const MAX_STEPS = 40;
 const MAX_PATH = 6;
+const MAX_RESOLVED = 2000;
 const MAX_STATES = 500;
 
 const UNKNOWN = Object.freeze({ kind: "unknown" });
@@ -29,23 +32,22 @@ const MISSING = Object.freeze({ kind: "missing" });
 
 // ---- scopes: what each name of a source stands for ----
 
-// Reads one source: its scopes, the load requests it writes and the calls it makes. `source` is `{ place(line), deps }`:
-// how a line of it is named in a finding, and the module each of its import names is bound to.
+// Reads one source: its scopes, the load requests it writes and the calls it makes. A body the bounded walk refuses is
+// not read further.
 function readSource(root, source) {
   const out = { ...source, requests: [], calls: [], listOf: new Map(), scope: null };
   const { truncated } = walkAstBounded(root, () => {});
   if (truncated) return out;
   out.scope = newScope(null, out);
   // The body of a module's factory shares the scope of the names its `return` reads.
-  if (root.type === "BlockStatement") for (const st of root.body) visit(st, out.scope, out, 0);
-  else visit(root, out.scope, out, 0);
+  if (root.type === "BlockStatement") for (const st of root.body) visit(st, out.scope, out);
+  else visit(root, out.scope, out);
   return out;
 }
 
 const newScope = (parent, source) => ({ parent, source, names: new Map() });
 
-function visit(node, scope, out, depth) {
-  if (depth > MAX_WALK_DEPTH) return;
+function visit(node, scope, out) {
   const inner = enterScope(node, scope);
   if (node.type === "VariableDeclaration") declareVariables(node, inner);
   if (node.type === "ObjectExpression") out.requests.push(...loadRequestOf(node, inner));
@@ -54,7 +56,7 @@ function visit(node, scope, out, depth) {
     const [callback] = node.arguments;
     if (isFunction(callback) && LIST_CALLBACKS.has(memberKey(node.callee))) out.listOf.set(callback, node.callee.object);
   }
-  for (const child of childNodesOf(node)) visit(child, inner, out, depth + 1);
+  for (const child of childNodesOf(node)) visit(child, inner, out);
 }
 
 // The scope a node's children are read in: a new one for a function, a block and a loop, else the same.
@@ -112,12 +114,17 @@ function loadRequestOf(node, scope) {
 
 // What the value at `path` inside an expression can be, as a list of terms: `{ kind: "node" }` (a literal, a function,
 // an object), `{ kind: "param" }` (whatever the callers of a function pass), missing, or unknown.
-function resolve(node, path, scope, modules, steps = 0) {
+function resolve(node, path, scope, modules) {
+  return resolveStep(node, path, scope, { modules, left: MAX_RESOLVED }, 0);
+}
+
+function resolveStep(node, path, scope, search, steps) {
   if (!node) return [MISSING];
-  if (steps > MAX_STEPS || path.length > MAX_PATH) return [UNKNOWN];
-  const go = (n, p = path, s = scope) => resolve(n, p, s, modules, steps + 1);
+  search.left -= 1;
+  if (search.left < 0 || steps > MAX_STEPS || path.length > MAX_PATH) return [UNKNOWN];
+  const go = (n, p = path, s = scope) => resolveStep(n, p, s, search, steps + 1);
   switch (node.type) {
-    case "Identifier": return resolveName(node.name, path, scope, modules, go);
+    case "Identifier": return resolveName(node.name, path, scope, search.modules, go);
     case "MemberExpression": {
       const key = memberKey(node);
       return key ? go(node.object, [key, ...path]) : [UNKNOWN];
@@ -166,19 +173,21 @@ const literalOf = (term) => (term.kind === "node" && term.node.type === "Literal
 
 // Every load request of the run that can reload a primary data source and lose its parameters, as `{ source, line,
 // names, callers }`: the source it is written in, the primary names it can get and the places that pass them.
-// `sources` are the run's page handlers and modules, `{ root, deps, place(line), moduleName?, returned? }`; `primary`
-// is the set of the pages' primary data source names.
-export function recordReloads(sources, primary) {
-  const read = sources.map((s) => readSource(s.root, s));
+// `sources` are the run's page sections and modules, `{ root, deps, primaryNames, place(line), moduleName?, returned? }`:
+// the module each import name is bound to, the primary data source names its pages declare, and how a finding names a
+// line of it.
+export function recordReloads(sources) {
+  const read = sources.map((s) => readSource(s.root, { ...s, primary: new Set([DEFAULT_PRIMARY_SOURCE, ...s.primaryNames]) }));
   const modules = new Map(read.filter((s) => s.moduleName).map((s) => [s.moduleName, s]));
-  const callsOf = callIndex(read, modules);
+  let index = null;
+  const callsOf = (fn) => (index ??= callIndex(read, modules)).get(fn) || [];
   const out = [];
   for (const source of read) {
     for (const request of source.requests) {
       const types = resolve(request.type, [], request.scope, modules);
       if (!types.some((t) => literalOf(t) === LOAD_REQUEST)) continue;
-      const hits = unsafeUses(request, primary, modules, callsOf);
-      if (hits.length) out.push({ source, line: lineOf(request.node), names: unique(hits.map((h) => h.name)), callers: unique(hits.map((h) => h.caller).filter(Boolean)) });
+      const hits = unsafeUses(request, modules, callsOf);
+      if (hits.length) out.push({ source, line: lineOf(request.node), names: unique(hits.map((h) => h.name)), callers: unique(hits.filter((h) => h.call).map((h) => h.call.source.place(lineOf(h.call.node)))) });
     }
   }
   return out;
@@ -186,49 +195,51 @@ export function recordReloads(sources, primary) {
 
 const unique = (xs) => [...new Set(xs)];
 
-// The calls of each function of the run, read once and only when a request depends on a parameter.
+// The calls of each function of the run.
 function callIndex(read, modules) {
-  let index = null;
-  return (fn) => {
-    if (!index) {
-      index = new Map();
-      for (const call of read.flatMap((s) => s.calls)) {
-        for (const t of resolve(call.node.callee, [], call.scope, modules)) {
-          if (t.kind === "node" && isFunction(t.node)) index.set(t.node, [...(index.get(t.node) || []), call]);
-        }
-      }
-    }
-    return index.get(fn) || [];
-  };
-}
-
-// The ways one request gets a primary name together with a config that drops the parameters. Name and config are
-// followed as a pair, so a helper called safely for the record and briefly for a list is not reported.
-function unsafeUses(request, primary, modules, callsOf) {
-  const hits = [];
-  const ids = new Map();
-  const idOf = (fn) => ids.get(fn) ?? ids.set(fn, ids.size).get(fn);
-  const keyOf = (t) => (t.kind === "param" ? [idOf(t.fn), t.index, ...t.path.map(String)].join(".") : String(literalOf(t) ?? t.kind));
-  const seen = new Set();
-  const pairs = (names, keeps, caller) => names.flatMap((name) => keeps.map((keep) => ({ name, keep, caller })));
-  const queue = pairs(resolve(request.name, [], request.scope, modules), resolve(request.config, [KEEP_PARAMETERS], request.scope, modules), null);
-  while (queue.length && seen.size < MAX_STATES) {
-    const { name, keep, caller } = queue.pop();
-    if (!mayBePrimary(name, primary) || !mayDropParameters(keep)) continue;
-    const fn = [name, keep].find((t) => t.kind === "param")?.fn;
-    if (!fn) { hits.push({ name: literalOf(name), caller }); continue; }
-    const state = keyOf(name) + "|" + keyOf(keep);
-    if (seen.has(state)) continue;
-    seen.add(state);
-    for (const call of callsOf(fn)) {
-      const passed = (t) => (t.kind === "param" && t.fn === fn ? argumentOf(t, call, modules) : [t]);
-      queue.push(...pairs(passed(name), passed(keep), call.source.place(lineOf(call.node))));
+  const index = new Map();
+  for (const call of read.flatMap((s) => s.calls)) {
+    for (const t of resolve(call.node.callee, [], call.scope, modules)) {
+      if (t.kind !== "node" || !isFunction(t.node)) continue;
+      if (!index.has(t.node)) index.set(t.node, []);
+      index.get(t.node).push(call);
     }
   }
-  return hits.reverse();
+  return index;
 }
 
-const mayBePrimary = (t, primary) => t.kind === "param" || primary.has(literalOf(t));
+// The ways one request gets a primary name together with a config that drops the parameters, as `{ name, call }`: the
+// call that passes them, null when the request holds both. Name and config are followed as a pair, so a helper called
+// safely for the record and briefly for a list is not reported. A name is primary or not for the page or module that
+// passes it.
+function unsafeUses(request, modules, callsOf) {
+  const hits = [], queue = [], seen = new Set(), ids = new Map();
+  const idOf = (fn) => ids.get(fn) ?? ids.set(fn, ids.size).get(fn);
+  const keyOf = (t) => (t.kind === "param" ? [idOf(t.fn), t.index, ...t.path.map(String)].join(".") : String(literalOf(t) ?? t.kind));
+  const distinct = (terms) => [...new Map(terms.map((t) => [keyOf(t), t])).values()];
+  const follow = (names, keeps, call) => {
+    const { primary } = (call || request).scope.source;
+    const dropping = distinct(keeps.filter(mayDropParameters));
+    for (const name of distinct(names.filter((t) => t.kind === "param" || primary.has(literalOf(t))))) {
+      for (const keep of dropping) {
+        const fn = [name, keep].find((t) => t.kind === "param")?.fn;
+        const state = `${keyOf(name)}|${keyOf(keep)}`;
+        if (!fn) hits.push({ name: literalOf(name), call });
+        else if (!seen.has(state)) { seen.add(state); queue.push({ name, keep, fn }); }
+      }
+    }
+  };
+  follow(resolve(request.name, [], request.scope, modules), resolve(request.config, [KEEP_PARAMETERS], request.scope, modules), null);
+  for (let i = 0; i < queue.length && i < MAX_STATES; i++) {
+    const { name, keep, fn } = queue[i];
+    for (const call of callsOf(fn)) {
+      const passed = (t) => (t.kind === "param" && t.fn === fn ? argumentOf(t, call, modules) : [t]);
+      follow(passed(name), passed(keep), call);
+    }
+  }
+  return hits;
+}
+
 const mayDropParameters = (t) => t.kind === "param" || t === MISSING || literalOf(t) === false;
 
 // What one call passes for a parameter: the argument, or the parameter's default when the call leaves it out.
