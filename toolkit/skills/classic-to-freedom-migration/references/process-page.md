@@ -328,9 +328,10 @@ if (await $context.UsrProcessStarted) {
 A button that sends `crt.RunBusinessProcessRequest` from the view config keeps these steps in the page's own handler of that
 request, before `next`. Never reload the browser page.
 
-An `sdk.Model` write in the process page makes the page behind it read the changed rows by itself. A list that is
-reloaded while such a read runs can end up empty, so in the process page `await` every write before the button completes the
-step, and send no second load of the same data from the page behind it. What the process writes on the server causes no such read.
+The page behind the process page reads a changed row by itself after an `sdk.Model` write and, when the object has live
+data update, after a save on the server. A list that is reloaded while such a read runs can lose rows. So in the process page
+`await` every write before the button completes the step, send no second load of the same data, and leave a list whose object
+has live data update out of the reload: `refreshDataConfig: {mode: "RefreshAll", excludedDataSourceNames: ["<its data source>"]}`.
 
 **The stand check goes through the button.** Opening the process step directly does not show a stale page. On a test
 record (ask the user first: the process changes it), press the button, complete the process page, look at the page behind it
