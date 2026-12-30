@@ -1,0 +1,21 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Resources Culture="en-US">
+	<Group Type="String">
+		<Items>
+			<Item Name="BaseElements.AskAboutReview.Caption" Value="Ask about review" />
+			<Item Name="BaseElements.AskAboutReview.Parameters.ActivityCategory.DisplayValue" Value="To do" />
+			<Item Name="BaseElements.AskAboutReview.Parameters.BranchingDecisions.Value" Value="{&quot;$type&quot;:&quot;System.Collections.Generic.List`1[[System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[System.Object, mscorlib]], mscorlib]], mscorlib&quot;,&quot;$values&quot;:[{&quot;$type&quot;:&quot;System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[System.Object, mscorlib]], mscorlib&quot;,&quot;Id&quot;:&quot;5c620ce2-8a73-47c1-bb76-c4a7141f19bb&quot;,&quot;Name&quot;:&quot;Decision0&quot;,&quot;Caption&quot;:&quot;Yes&quot;,&quot;DefChecked&quot;:false},{&quot;$type&quot;:&quot;System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[System.Object, mscorlib]], mscorlib&quot;,&quot;Id&quot;:&quot;a35fb4db-1580-4591-a066-55e786fde5ef&quot;,&quot;Name&quot;:&quot;Decision1&quot;,&quot;Caption&quot;:&quot;No&quot;,&quot;DefChecked&quot;:false}]}" />
+			<Item Name="BaseElements.AskAboutReview.Parameters.Question.Value" Value="Does the claim need a review?" />
+			<Item Name="BaseElements.AskAboutReview.Parameters.Recommendation.DisplayValue" Value="Does the claim need a review?" />
+			<Item Name="BaseElements.AskAboutReview.Parameters.Recommendation.Value" Value="Does the claim need a review?" />
+			<Item Name="BaseElements.AskAboutReview.Parameters.WindowCaption.Value" Value="Does the claim need a review?" />
+			<Item Name="BaseElements.ConditionalFlow1.Caption" Value="Yes" />
+			<Item Name="BaseElements.ConditionalFlow2.Caption" Value="No" />
+			<Item Name="BaseElements.NoReview.Caption" Value="No review" />
+			<Item Name="BaseElements.ReviewNeeded.Caption" Value="Review needed" />
+			<Item Name="Caption" Value="Ask about claim review" />
+			<Item Name="LaneSets.LaneSet1.Caption" Value="Pool 1" />
+			<Item Name="LaneSets.LaneSet1.Lanes.Lane1.Caption" Value="Lane 1" />
+		</Items>
+	</Group>
+</Resources>

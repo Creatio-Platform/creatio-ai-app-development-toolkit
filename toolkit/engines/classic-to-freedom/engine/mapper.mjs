@@ -7,7 +7,7 @@ import { ROLE as ITEM_ROLE_VALUES, MATCH, OWNER, SOURCE, MAPPING_ROWS, rowForIte
   LIST_REGION, LIST_ROW_ACTIONS_PROPERTY, listRegionForContainer, listRowForItemType } from "./mapping-table.mjs";
 import { resolveRowTarget, runCarries } from "./mapping-registry.mjs";
 import { DEFAULT_REQUEST_PREFIX, normalizePrefix } from "./conventions.mjs";
-import { PROCESS_BEHAVIOUR, CLOSE_PAGE_REQUEST } from "./process-page.mjs";
+import { BUTTON_REQUEST, CLOSE_PAGE_REQUEST, SAVE_RECORD_REQUEST } from "./process-page.mjs";
 import { planSignalsOf } from "./plan-detectors.mjs";
 
 // ---- ITEM-KIND DISPATCH (generator-mirrored) ---------------------------------------------------------------
@@ -546,7 +546,7 @@ export function mapToFreedom(eff, opts = {}) {
 
   const index = new Map((eff.items || []).map(i => [i.name, i])); // layout tree for F3 routing (never null)
   const profileAnchors = deriveProfileAnchors(eff.items);         // RV14 — structural side-profile anchors
-  const ctx = { eff, cols, resources, resolveText, caption, pageText, registerText, detailSchemas, profileSchemas, columnTitles, colMeta, labelFor, pageLabelFor,
+  const ctx = { eff, cols, resources, resolveText, caption, pageText, registerText, detailSchemas, profileSchemas, columnTitles, recordColumns: opts.recordColumns || {}, pageParameters: opts.pageParameters || new Set(), likelyParameters: opts.likelyParameters || new Set(), colMeta, labelFor, pageLabelFor,
     index, profileAnchors, payloadFields, payloadDetails, isMiniPage: !!opts.isMiniPage,
     componentAvailable: opts.componentAvailable || (() => false), registrySource: opts.registrySource || null,
     registryUnindexedVersion: opts.registryUnindexedVersion || null, featureStatus: opts.featureStatus || (() => null),
@@ -555,7 +555,7 @@ export function mapToFreedom(eff, opts = {}) {
     registry: opts.registry || null,
     // the namespace every custom request this page emits is named in (see `freedomRequest`)
     requestPrefix: normalizePrefix(opts.requestPrefix) || DEFAULT_REQUEST_PREFIX,
-    // a process page's buttons (process-page.mjs): Classic button name → what it does to the process step
+    // a process page's buttons (process-page.mjs `processButtonMap`): Classic element name → the Freedom buttons it becomes
     processButtons: opts.processButtons instanceof Map ? opts.processButtons : new Map() };
   // ---- fields (3-part binding) routed into a shared container builder (tabs/groups/islands, emitted once) ----
   const containers = createContainers(ctx);
@@ -902,7 +902,7 @@ function foldFieldSummaries(acc) {
   if (fieldControlCols.length) {
     const shown = fieldControlCols.slice(0, 12).join(", ") + (fieldControlCols.length > 12 ? ` … (+${fieldControlCols.length - 12} more)` : "");
     out.push({ kind: "field-control", item: `(${fieldControlCols.length} fields)`,
-      reason: `${fieldControlCols.length} field(s): the entity column exists but its TYPE was not recognized (an unmapped/exotic DataValueType code that get-entity-schema-properties returned as a number), OR no \`manifest.entityColumns\` was supplied to resolve types — defaulted to \`crt.Input\`. Confirm the control on-stand: ${shown}` });
+      reason: `${fieldControlCols.length} field(s): the entity column exists but its TYPE was not recognized (an unmapped/exotic DataValueType code that get-entity-schema-properties returned as a number), OR no \`manifest.entityColumns\` was supplied to resolve types, OR the field shows a page parameter of unknown type — defaulted to \`crt.Input\`. Confirm the control on-stand: ${shown}` });
   }
   // the secret columns, named IN FULL and with an accurate reason. No 12-entry cap
   // here on purpose: the whole point is that the operator can see every column whose value the classic page put
@@ -913,9 +913,11 @@ function foldFieldSummaries(acc) {
   if (maskedCols.length) out.push(maskedFieldsDecision(maskedCols));
   if (unmaskedCols.length) out.push(maskedFallbackDecision(unmaskedCols));
   if (storedSecretCols.length) {
+    const parameters = storedSecretCols.filter((sc) => sc.parameter).map((sc) => `\`${sc.col}\``).join(", ");
+    const unbound = parameters ? ` A page parameter keeps its place on the page, but its field is not bound to it: ${parameters}. Do not bind it to an ordinary input.` : "";
     const named = storedSecretCols.map((sc) => `${sc.col} (${sc.type === "hashtext" ? "hashed" : "encrypted"})`).join(", ");
     out.push({ kind: "secret-column", item: `(${storedSecretCols.length} fields)`,
-      reason: `${storedSecretCols.length} field(s) bind a HASHED or ENCRYPTED column. The type IS recognized — Creatio stores these as HASH_TEXT / SECURE_TEXT and neither has a Freedom field that renders the value safely, and Classic's own \`generateEditControl\` throws \`UnsupportedTypeException\` for them, so no classic field existed to port. They are emitted READ-ONLY rather than as editable cleartext inputs, and the Layout table labels them "Hashed text (not migrated)" / "Encrypted text (not migrated)". DECIDE per column: drop the field, or bind a masked component if the target version has one (\`crt.PasswordInput\` is \`compositeOnly: true\` in the vendored component index — verify before promising it). Columns: ${named}` });
+      reason: `${storedSecretCols.length} field(s) bind a HASHED or ENCRYPTED column. The type IS recognized — Creatio stores these as HASH_TEXT / SECURE_TEXT and neither has a Freedom field that renders the value safely, and Classic's own \`generateEditControl\` throws \`UnsupportedTypeException\` for them, so no classic field existed to port. They are emitted READ-ONLY rather than as editable cleartext inputs, and the Layout table labels them "Hashed text (not migrated)" / "Encrypted text (not migrated)". DECIDE per column: drop the field, or bind a masked component if the target version has one (\`crt.PasswordInput\` is \`compositeOnly: true\` in the vendored component index — verify before promising it). Columns: ${named}.${unbound}` });
   }
   // #9b: >1 classic left-area island → each rebuilt as its own container in the side profile (above),
   // preserving the split the user sees on the classic page. Surface it as a KNOWN decision.
@@ -932,7 +934,7 @@ function mapFields(ctx, containers) {
   const { cols, colMeta, labelFor, pageLabelFor, registerText, index, profileAnchors, payloadFields } = ctx;
   const { ensureTab, ensureGroup, ensureProfileIsland } = containers;
   const needsDecision = [], viewConfigDiff = [], accountedFor = new Set();
-  const attributes = {}, pdsColumns = {};
+  const attributes = {}, pdsColumns = {}, { recordColumns, pageParameters, likelyParameters } = ctx;
   let fieldsWithTitle = 0;
   // R9 — faithful per-container row assignment. An explicit classic row is authoritative and kept verbatim;
   // a field with NO explicit row takes the next row not already claimed in that container. The old code kept
@@ -1086,11 +1088,19 @@ function mapFields(ctx, containers) {
     accountedFor.add(attr);
   };
   // The attribute a field binds: a declared page attribute is the page's own state (no PDS path, no PDS column —
-  // neither exists on the entity); anything else is read through the primary data source.
+  // neither exists on the entity); a parameter of a process page is read from the page parameters, whatever the page
+  // declares under its name, unless it holds a secret (`secretParameterField`); anything else is read through the primary
+  // data source.
   const bindFieldAttribute = (col, pageAttr) => {
+    if (pageParameters.has(col) || secretParameters.has(col)) {
+      attributes[col] = secretParameters.has(col) ? {} : { modelConfig: { path: "PageParameters." + col } };
+      accountedFor.add(col);
+      return;
+    }
     if (pageAttr) { definePageAttribute(col, pageAttr); return; }
-    attributes[col] = { modelConfig: { path: "PDS." + col } };
-    pdsColumns[col] = { path: col };
+    const column = recordColumns[col] ?? col;
+    attributes[col] = { modelConfig: { path: "PDS." + column } };
+    pdsColumns[column] = { path: column };
   };
   // A declared attribute whose value a field cannot hold as a plain page attribute: a lookup or a record id needs a
   // values source the field pass does not build, an enum a value list, an image lookup a SysImage reference.
@@ -1138,6 +1148,8 @@ function mapFields(ctx, containers) {
     secretCols.push({ col, type: "protect", shown: passwordInputShown });
     return passwordInputShown ? MASKED_CONTROL : READ_ONLY_INPUT;
   };
+  // A page parameter Classic masks is a masked field too, wherever its type comes from; any other field keeps its control.
+  const parameterControl = (col, f, c) => (f.protect === true && pageParameters.has(col) && isPlainTextControl(c) ? maskedField(col) : c);
   // An attribute that maps a column of a related source (`columnPath`, or ViewModelColumnType ENTITY_COLUMN, numeric
   // 0) is that column's value, not page state: its field keeps the linked-value output.
   const mapsRelatedColumn = (a) => !!a.columnPath || a.columnType === "ENTITY_COLUMN" || a.columnType === 0;
@@ -1165,6 +1177,19 @@ function mapFields(ctx, containers) {
     const shown = masked ? maskedField(col) : c;
     return { a, meta, c: staticReadOnly(f) ? { ...shown, readOnly: true } : shown };
   };
+  // A page parameter that holds a hashed or encrypted value, by the type the page declares or the manifest gives. Its
+  // field is read-only and its attribute reads nothing, so the value never reaches the screen; the parameter stays. A name
+  // the plan only takes for a parameter, as no step names it, is one here too.
+  const secretParameters = new Set();
+  const secretParameterField = (col, meta) => {
+    const declared = (ctx.eff.attributes || []).find((x) => x.name === col);
+    if (!pageParameters.has(col) && (!likelyParameters.has(col) || (declared && mapsRelatedColumn(declared)))) return null;
+    const type = secretTypeOf(meta.type) || secretTypeOf(declared?.dataValueType);
+    if (!type) return null;
+    secretParameters.add(col);
+    secretCols.push({ col, type, parameter: true });
+    return { col, meta: { ...meta, type }, missingColumn: false, nearMissing: [], c: READ_ONLY_INPUT, elName: fieldElementName(col), pageAttr: null };
+  };
   // #4: unique element name derived from the column; the same column bound by several classic items → col, col_2,
   // col_3 (a NORMAL configurator pattern, resolved at design time — no decision), so none is dropped.
   // Unique element names are not the whole answer: the second control still binds the SAME attribute, so the
@@ -1183,11 +1208,15 @@ function mapFields(ctx, containers) {
   const resolveFieldControl = (f) => {
     const col = f.bindTo || f.name || "Field";
     const meta = colMeta(col);
+    const secret = secretParameterField(col, meta);
+    if (secret) return secret;
     const haveCols = Object.keys(cols).length > 0;
     const missingColumn = !!f.bindTo && haveCols && !(col in cols);
     // Only when the entity columns were supplied and lack the name: without them a declared attribute may as well be
     // a column override (an `Owner` attribute carrying a lookupListConfig), which must keep its column binding.
     const declared = missingColumn ? declaredAttributeField(col, f) : null;
+    // A page parameter is no value of a related record: the user fills it, or the process does.
+    const linked = missingColumn && !pageParameters.has(col);
     if (declared) return { col, meta: declared.meta, missingColumn: false, nearMissing: [], c: declared.c, elName: fieldElementName(col), pageAttr: declared.a };
     // A bound column NOT on the entity is (almost always) a companion value shown FROM A RELATED DATA SOURCE
     // (e.g. Contact.Phone/Email/BirthDate on an Employee page via the Contact lookup). Freedom shows this
@@ -1195,20 +1224,21 @@ function mapFields(ctx, containers) {
     // So it is NOT a ⚠ assumption: it is mapped as a LINKED value on the field itself (values.linkedValue in
     // the loop below → the designspec renders the concrete cross-datasource recipe in the layout row). We keep
     // the nearest existing columns only as a secondary hint for the rarer renamed/typo case.
-    const nearMissing = missingColumn ? nearestColumns(col, cols) : [];
+    const nearMissing = linked ? nearestColumns(col, cols) : [];
     const ctl = control(meta.type, f.contentType, meta.ref);
     // a HASH_TEXT / SECURE_TEXT column is FAIL-CLOSED here. `scalarControl` withheld
     // the control deliberately, so the caller must not undo that one line later by defaulting to an editable
     // cleartext `crt.Input`, so the ChangeSet bound a hashed or encrypted column to a live editable field. Emitted
     // read-only instead (`applyFieldTypeMeta` reads `c.readOnly`), and reported under its own decision kind rather
     // than folded into the "type was not recognized" bucket, which was untrue for these two.
-    // `controlConfig.protect` is read only for a field on a declared page attribute (`declaredAttributeField`); an
-    // entity column keeps its own control whatever the field's masking.
-    const secretType = storedSecretType(ctl, missingColumn, meta);
-    if (!ctl && !missingColumn && !secretType) fieldControlCols.push(col);   // (a) only — a missing column is NOT double-flagged
+    // `controlConfig.protect` is read only for a field on a declared page attribute (`declaredAttributeField`) or on a
+    // page parameter; an entity column keeps its own control whatever the field's masking.
+    const secretType = storedSecretType(ctl, linked, meta);
+    if (!ctl && !linked && !secretType) fieldControlCols.push(col);   // (a) only — a missing column is NOT double-flagged
     if (secretType) secretCols.push({ col, type: secretType });
-    const c = ctl || (secretType ? READ_ONLY_INPUT : { type: "crt.Input" });
-    return { col, meta, missingColumn, nearMissing, c, elName: fieldElementName(col), pageAttr: null };
+    const plain = ctl || (secretType ? READ_ONLY_INPUT : { type: "crt.Input" });
+    const c = parameterControl(col, f, plain);
+    return { col, meta, missingColumn: linked, nearMissing, c, elName: fieldElementName(col), pageAttr: null };
   };
   // Convert the classic 24-col grid coords to the TARGET Freedom grid (profile 1-col / tab 2-col / wide header
   // 24-col), assign a collision-free (span-aware) cell, and return the layoutConfig. Own function for Sonar CC 15;
@@ -1338,7 +1368,7 @@ function mapFields(ctx, containers) {
     const out = [];
     for (const child of orderedChildren(owner.name)) {
       if (child.itemType === VIEW_ITEM_TYPE.MENU) { sink.claimed.push(child.name); out.push(...menuEntriesOf(child, sink)); continue; }
-      if (child.itemType !== VIEW_ITEM_TYPE.MENU_ITEM) continue;
+      if (child.itemType !== VIEW_ITEM_TYPE.MENU_ITEM || accountedFor.has(child.name)) continue; // built as a process button of its own
       sink.claimed.push(child.name);
       const entry = { caption: elementCaption(child, sink) };
       // The classic per-item click, kept per item: `clicked` is an OUTPUT on `crt.MenuItem` in every checked
@@ -1387,7 +1417,7 @@ function mapFields(ctx, containers) {
   // (Sonar CC 15) — the same reason the placement helpers above are their own functions.
   const emitFromTable = () => {
     const candidates = allItems
-      .filter((it) => !it.templateOwned && !it.generator && !isPrimaryDisplayItem(it) && !isImageItem(it)
+      .filter((it) => (!it.templateOwned || replacesTemplateButton(it)) && !it.generator && !isPrimaryDisplayItem(it) && !isImageItem(it)
         && !KNOWN_ACTION_ITEMS.has(it.name))
       .map((it, n) => ({ it, n, row: rowForItem(it) }))
       .filter((x) => x.row?.ownedBy === OWNER.TABLE)
@@ -1396,6 +1426,7 @@ function mapFields(ctx, containers) {
       // A row with a version-gated `upgrade` (RADIO_GROUP -> crt.RadioGroup) emits it only where the run's registry
       // carries it and an emitter for that upgrade type exists; otherwise the row's own `target` is emitted.
       const sel = resolveRowTarget(row, ctx.registry);
+      if (emitProcessButtons(it, row)) continue;
       const emitUpgrade = sel.upgraded ? UPGRADE_EMITTERS[sel.target.componentType] : null;
       if (emitUpgrade) emitUpgrade(it, sel.target);
       else emitTableElement(it, row, sel);
@@ -1438,6 +1469,51 @@ function mapFields(ctx, containers) {
     nameCount[name] = (nameCount[name] || 0) + 1;
     return nameCount[name] === 1 ? name : `${name}_${nameCount[name]}`;
   };
+  // The Classic template's button that a button of the page's own stands for (see `processButtonMap`).
+  const replacesTemplateButton = (it) => (ctx.processButtons.get(it.name) || []).some((b) => !b.reuse && !b.unplaced && b.name !== it.name);
+  // A process button ends or keeps the process step, and the process element decides which: the runtime appends the
+  // completion to whatever a completing button sends. So it declares no request, the record save, or — when Classic
+  // filled page parameters first — a request of the page's own that sets them; an exit that keeps the step open closes
+  // the page.
+  const PROCESS_CLICK = {
+    [BUTTON_REQUEST.NONE]: () => null,
+    [BUTTON_REQUEST.CLOSE]: () => CLOSE_PAGE_REQUEST,
+    [BUTTON_REQUEST.SAVE]: () => SAVE_RECORD_REQUEST,
+    [BUTTON_REQUEST.OWN]: (b) => freedomRequest(b.name, ctx.requestPrefix),
+  };
+  const emitProcessButton = (it, row, b) => {
+    const sink = newSink();
+    const values = { type: row.target.componentType, caption: elementCaption({ caption: b.captionKey ?? it.caption, name: b.name }, sink) };
+    const parent = placeElement(it, values);
+    const request = PROCESS_CLICK[b.request](b);
+    if (request) values.clicked = { request };
+    if (b.request === BUTTON_REQUEST.OWN)
+      sink.handlers.push({ request, element: b.name, componentType: row.target.componentType, classicHandler: b.handler, tier: row.tier });
+    const elName = uniqueName(b.name);
+    needsDecision.push(...sink.decisions);
+    requestHandlers.push(...sink.handlers);
+    viewConfigDiff.push({ operation: "insert", name: elName, values, parentName: parent, propertyName: row.target.slot });
+    tableElements.push({ classic: b.classic, element: elName, componentType: row.target.componentType, classicKind: itemKindName(it),
+      parent, tier: row.tier, caption: values.caption, request, folded: null, process: b.behaviour });
+  };
+  // Every Freedom button one Classic element becomes. False when the element still has to be built as itself: no process
+  // button, or a menu some of whose items do something else.
+  const emitProcessButtons = (it, row) => {
+    const buttons = ctx.processButtons.get(it.name);
+    if (!buttons) return false;
+    buttons.filter((b) => !b.reuse && !b.unplaced).forEach((b) => emitProcessButton(it, row, b));
+    needsDecision.push(...buttons.filter((b) => b.unplaced).map((b) => ({ kind: "process-menu-item", item: b.classic,
+      reason: `${b.own ? "a click on" : "the menu of"} '${it.name}' ${b.own ? "itself runs" : "also holds"} '${b.caption || b.handler}' (classic handler ${b.handler}), which does not end the process step. The menu items that do became buttons of their own, so the menu is not built — decide whether this action gets a button of its own, or is not needed` })));
+    const menu = menuItemsUnder(it.name);
+    const taken = new Set(buttons.map((b) => b.classic));
+    menu.filter((m) => taken.has(m)).forEach((m) => accountedFor.add(m));
+    if (!taken.has(it.name) && menu.some((m) => !taken.has(m))) return false;
+    accountedFor.add(it.name);
+    menusUnder(it.name).forEach((m) => accountedFor.add(m));
+    return true;
+  };
+  const menusUnder = (name) => orderedChildren(name).filter((c) => c.itemType === VIEW_ITEM_TYPE.MENU).flatMap((c) => [c.name, ...menusUnder(c.name)]);
+  const menuItemsUnder = (name) => [name, ...menusUnder(name)].flatMap((n) => orderedChildren(n)).filter((c) => c.itemType === VIEW_ITEM_TYPE.MENU_ITEM).map((c) => c.name);
   const emitTableElement = (it, row, sel = null) => {
     const sink = newSink();                   // sub-items absorbed + decisions/handlers held until it really emits
     const { values, missing } = resolveProps(it, row.target, sink);
@@ -1452,12 +1528,7 @@ function mapFields(ctx, containers) {
     // Tier B: the view is automatic, the behaviour is not. The element gets its `clicked` request and the request
     // goes on the worklist — the classic method it came from is already a stub row of its own (the engine resolves
     // a control's click binding as that method's trigger), so this adds the WIRING, not a second copy of the method.
-    // A process button ends or keeps the process step, and the process element decides which: a completing button
-    // declares no request (the runtime appends the completion), an exit that keeps the step open closes the page.
-    const processBehaviour = ctx.processButtons.get(it.name);
-    if (processBehaviour) {
-      if (processBehaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN) values.clicked = { request: CLOSE_PAGE_REQUEST };
-    } else if (row.target.events?.clicked && it.handlers?.click) {
+    if (row.target.events?.clicked && it.handlers?.click) {
       const request = freedomRequest(it.name, ctx.requestPrefix);
       values.clicked = { request };
       sink.handlers.push({ request, element: it.name, componentType: row.target.componentType, classicHandler: it.handlers.click, tier: row.tier });
@@ -1476,8 +1547,7 @@ function mapFields(ctx, containers) {
     if (values.control == null) {
       tableElements.push({ classic: it.name, element: elName, componentType: row.target.componentType, classicKind: itemKindName(it),
         parent, tier: row.tier, caption: values.caption ?? values.label ?? null,
-        request: values.clicked?.request || null, folded: sink.claimed.length ? [...sink.claimed] : null,
-        process: processBehaviour || null });
+        request: values.clicked?.request || null, folded: sink.claimed.length ? [...sink.claimed] : null, process: null });
     }
     accountedFor.add(it.name);
     sink.claimed.forEach((c) => accountedFor.add(c));

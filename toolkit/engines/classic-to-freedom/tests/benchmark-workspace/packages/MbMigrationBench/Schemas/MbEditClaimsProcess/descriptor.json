@@ -1,0 +1,10 @@
+﻿{
+  "Descriptor": {
+    "UId": "10c5fc87-9e2a-5634-b1ab-45908da6c316",
+    "Name": "MbEditClaimsProcess",
+    "ModifiedOnUtc": "\/Date(1798400000000)\/",
+    "ManagerName": "ProcessSchemaManager",
+    "Caption": "Edit claims",
+    "DependsOn": []
+  }
+}

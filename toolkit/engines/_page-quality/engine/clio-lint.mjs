@@ -18,9 +18,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { findOnPath, firstErrorLine } from "./diagnostics.mjs";
-import { parseDefineModule } from "./engine.mjs";
-import { bundleDeps, importedModulesOf, moduleSection } from "./conventions.mjs";
+import { findOnPath, firstErrorLine } from "./processes.mjs";
+import { parseDefineModule } from "./ast.mjs";
+import { bundleDeps, importedModulesOf, moduleSection } from "./bundle.mjs";
 
 // The rules clio reports, by the id it gives them.
 export const CLIO_RULES = Object.freeze({

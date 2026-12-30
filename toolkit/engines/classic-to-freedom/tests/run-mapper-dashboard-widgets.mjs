@@ -9,7 +9,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { QUALITY_RULES, QUALITY_ROW_RULES } from "../engine/quality.mjs";
+import { QUALITY_RULES, QUALITY_ROW_RULES } from "../../_page-quality/engine/quality.mjs";
 import { dashboardRightsQuestions, planQuestionsOf, PLAN_QUESTION_KINDS } from "../engine/plan-questions.mjs";
 import { readEarlierRuns, earlierRunQuestions } from "../engine/earlier-runs.mjs";
 import { parseDecisionRecords, provenanceIssues, readDecisionRecords } from "../engine/directives.mjs";
