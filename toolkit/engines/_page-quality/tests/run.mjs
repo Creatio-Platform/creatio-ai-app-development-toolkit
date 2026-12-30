@@ -188,6 +188,10 @@ console.log("\n— how a command-line tool is started");
       const r = runTool(tool, given, { encoding: "utf8" });
       check("a batch file and the program it starts get every argument as it was given",
         () => r.status === 0 && r.stdout === JSON.stringify(given), () => ({ status: r.status, error: r.error?.message, out: r.stdout, err: r.stderr }));
+      // cmd.exe takes 8191 characters. A longer line must fail, never run with a part of the arguments.
+      const long = runTool(tool, Array.from({ length: 200 }, () => "x".repeat(60)), { encoding: "utf8" });
+      check("a command line longer than cmd.exe takes fails and starts nothing", () => !long.error && long.status !== 0 && long.stdout === "",
+        () => ({ status: long.status, error: long.error?.message, out: long.stdout?.slice(0, 200), err: long.stderr }));
       const refused = runTool(tool, ["a\nwhoami"], { encoding: "utf8" });
       check("an argument that cannot be passed on starts nothing and is answered as an error", () => /line break/.test(refused.error?.message) && refused.stdout === "", () => refused);
     } finally {
