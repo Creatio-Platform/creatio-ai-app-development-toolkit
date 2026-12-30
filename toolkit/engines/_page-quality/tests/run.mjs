@@ -1,5 +1,5 @@
 // Checks of the shared page-quality engine: the modules that lint a Freedom UI page (`quality`, `nearcopy`,
-// `runtime-rules`, `clio-lint`) and the readers they stand on (`ast`, `bundle`) form one closed set that a
+// `runtime-rules`, `reload-rules`, `clio-lint`) and the readers they stand on (`ast`, `bundle`) form one closed set that a
 // consumer other than the Classic→Freedom migration can import. The set is reached through the paths below, the
 // way a second skill reaches it. Zero dependencies (node built-ins only).
 import fs from "node:fs";
