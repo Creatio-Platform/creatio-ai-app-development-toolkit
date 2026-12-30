@@ -7455,6 +7455,9 @@ check("method evidence: filter construction / system-setting read / data refresh
   && idiomStub("readSetting").evidence.kinds.includes("sys-setting")
   && idiomStub("refreshIt").evidence.kinds.includes("refresh"),
   () => idiomRun.changeSet.handlerStubs.map((h) => ({ m: h.sourceMethod, k: h.evidence?.kinds })));
+check("custom methods: the refresh target keeps the open record and sends no reload for rows written through `sdk.Model`",
+  /\| refreshIt \|.*`refreshDataConfig` keeps the open record; no reload of a list after `sdk\.Model` writes of its rows/.test(idiomRun.designSpec),
+  () => idiomRun.designSpec.split("\n").filter((l) => l.includes("refreshIt")));
 check("method evidence: `new Terrasoft.EntitySchemaQuery(…)` (a NewExpression) is recognised as an ESQ query",
   idiomStub("queryIt").evidence.kinds.includes("esq") && idiomStub("queryIt").category === "query/filter");
 
