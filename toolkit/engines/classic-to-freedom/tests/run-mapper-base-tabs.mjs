@@ -4,6 +4,9 @@
 // from the base page too, but Classic shows it only for a page with a timeline set up, which the page's code cannot
 // tell: the plan and the result report name it as not migrated.
 // Imported and run by `run-mapper.mjs`, which hands it its `check` and the shared fixtures so the tally stays one number.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { checklistGroups, renderVerify } from "../engine/designspec.mjs";
 import { renderFinalReport } from "../engine/report.mjs";
 
@@ -88,6 +91,26 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
     () => claimed?.outcome === "missing", () => claimed);
   check("base tabs: a built page with `crt.Feed` closes the row", () => verdict(builtWith([FEED]))?.outcome === "ok", () => verdict(builtWith([FEED])));
 
+  // ---- a Feed that is not on the page reaches the result report ----
+  const section = (md, n) => md.split(/^(?=## )/m).find((s) => s.startsWith(`## ${n}. `)) || "";
+  const missing = renderFinalReport({ result: inherited, verifyRes: renderVerify(inherited, {}, builtWith([])),
+    set: { tasks: [], planVersion: inherited.planVersion } }).markdown;
+  check("base tabs: the result report lists a Feed that is not on the built page as missing",
+    () => section(missing, 3).split("\n").some((l) => l.includes("crt.Feed") && l.includes("MISSING")), () => section(missing, 3));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "base-tabs-"));
+  try {
+    fs.writeFileSync(path.join(folder, "decisions.md"), "# Decisions\n\n## D4 — No Feed on this page\n");
+    const reason = "the user declined the Feed (D4)";
+    const task = { id: "coverage", file: "coverage.md", group: "Coverage", pageKey: "main", status: "done", kind: "build", notes: "",
+      rows: [{ label: feedRows(inherited)[0]?.label, outcomeKind: "wont-do", outcome: `wont-do — ${reason}`, outcomeReason: reason, na: null }] };
+    const declined = renderFinalReport({ result: inherited, verifyRes: { rows: [] },
+      set: { tasks: [task], planVersion: inherited.planVersion }, dir: path.join(folder, "build-tasks") }).markdown;
+    check("base tabs: the result report lists a Feed the user declined, with the decision",
+      () => section(declined, 2).includes("crt.Feed") && section(declined, 2).includes("**D4** — No Feed on this page"), () => section(declined, 2));
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+
   // ---- the Timeline tab, whose visibility the page cannot tell ----
   const report = (r) => renderFinalReport({ result: r, verifyRes: { rows: [] }, set: { tasks: [], planVersion: r.planVersion } }).markdown;
   const TIMELINE = /Timeline.*not migrated|not migrated.*Timeline/i;
@@ -104,4 +127,8 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
   check("base tabs: a page that edits the Timeline tab still builds it, and does not list it as not migrated",
     () => widgets(placedTimeline).includes("Timeline") && !(placedTimeline.changeSet.baseTabsNotMigrated || []).length,
     () => ({ widgets: widgets(placedTimeline), left: placedTimeline.changeSet.baseTabsNotMigrated }));
+  const editedTabs = migrate({}, { diff: `{operation:"merge",name:"Tabs",values:{visible:true}}` });
+  check("base tabs: an edit of the container all tabs share does not count as an edit of the Timeline tab",
+    () => !widgets(editedTabs).includes("Timeline") && editedTabs.changeSet.baseTabsNotMigrated.length === 1,
+    () => ({ widgets: widgets(editedTabs), left: editedTabs.changeSet.baseTabsNotMigrated }));
 }

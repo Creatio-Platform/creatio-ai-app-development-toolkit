@@ -3217,15 +3217,19 @@ function mapWidgets(eff, opts = {}) {
   // classic page places the ESN feed by reconfiguring the base `ESNTab`, so ESNTab is classic-contributed while
   // its structural ancestors (Tabs/CardContentContainer) stay pure seed — the walk stops at the real evidence.
   const classicContributed = (it) => !!it && (!it.templateOwned || it.schemaTouched);
-  const selfOrAncestor = (name, holds) => {
+  const selfOrAncestor = (name, holds, isLast = () => false) => {
     let cur = byName.get(name), guard = 0;
     while (cur && guard++ < 32) {
       if (holds(cur)) return true;
+      if (isLast(cur)) return false;
       cur = cur.parent ? byName.get(cur.parent) : null;
     }
     return false;
   };
   const classicEvidence = (name) => selfOrAncestor(name, classicContributed);
+  // The same evidence for a module, looked for no higher than its own tab: an edit of the container all tabs share
+  // says nothing about one of them.
+  const editedInOwnTab = (name) => selfOrAncestor(name, classicContributed, (i) => i.isTab);
   // Whether the page switched the element off: it or an ancestor carries `visible: false`, or the method the base page
   // asks about it returns false. A removed element is not in `eff.items` at all.
   const hiddenInClassic = (name, shownBy) => selfOrAncestor(name, (i) => i.visible === false)
@@ -3301,7 +3305,7 @@ function mapWidgets(eff, opts = {}) {
       if (!c.fromTemplate) emitCardWidget(c);
       continue;
     }
-    addWidget(WIDGET_BY_MODULE[c.key] || WIDGET_BY_MODULE[c.moduleName], c.key, c.fromTemplate, !c.fromTemplate || classicEvidence(c.key));
+    addWidget(WIDGET_BY_MODULE[c.key] || WIDGET_BY_MODULE[c.moduleName], c.key, c.fromTemplate, !c.fromTemplate || editedInOwnTab(c.key));
   }
   for (const i of (eff.items || [])) addWidget(WIDGET_BY_CONTAINER[i.name], i.name, i.templateOwned, !i.templateOwned || classicEvidence(i.name));
   // `dcmActive` = DCM is present FOR THIS PAGE'S entity (scoped above). Published so the coverage builder demands the
