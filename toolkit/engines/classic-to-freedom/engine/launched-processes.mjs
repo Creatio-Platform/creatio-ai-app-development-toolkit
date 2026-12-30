@@ -11,7 +11,7 @@
 // `describe-business-process` returned in `manifest.launchedProcesses`.
 
 import { isStr, plainObject, code, MISSING, VERIFY, DONE } from "./process-page.mjs";
-import { processReturnPlanLines, returningStarts } from "./process-return.mjs";
+import { processReturnPlanLines } from "./process-return.mjs";
 
 export const LAUNCHED_DECISION = Object.freeze({ MIGRATE: "migrate", KEEP_CLASSIC: "keep-classic", PENDING: "pending" });
 const DECIDED = new Set([LAUNCHED_DECISION.MIGRATE, LAUNCHED_DECISION.KEEP_CLASSIC]);
@@ -81,22 +81,26 @@ function followIssues(p) {
   return p.userTasks.filter((t) => !t.page || !t.ui)
     .map((t) => `launchedProcesses entry ${JSON.stringify(p.name)}: a user task ${JSON.stringify(t.element || "?")} names no ${t.page ? "`ui` (classic | freedom)" : "page"}`);
 }
-// The runtime starts no recorded process or reason accounts for. Each is matched by its own start: any recorded
-// process whose `startedFrom` names it — one the code also starts by name included — or a reason keyed by it. An entry
-// the code does not start by name and that names no start, or a plain-text reason, counts only when there is a single
-// runtime start to match.
-function openRuntimeStarts(unnamedFrom, recorded, extra) {
+// The recorded processes that account for the runtime start `from`: those whose `startedFrom` names it, one the code
+// also starts by name included. A process that names no start and that the code does not start by name counts only when
+// there is a single runtime start to match.
+function processesStartedAt(from, { recorded, launched, unnamedFrom }) {
   const single = unnamedFrom.length === 1;
-  const ev = recorded.evidence;
-  const unattributed = single && extra.some((p) => !p.startedFrom.length);
-  return unnamedFrom.filter((from) => !unattributed && !recorded.processes.some((p) => p.startedFrom.includes(from))
-    && !(ev?.byStart[from] || (ev?.text && single)));
+  return recorded.processes.filter((p) => p.startedFrom.includes(from) || (single && !p.startedFrom.length && !launched.has(p.name)));
 }
-function issuesOf(launched, unnamedFrom, recorded, extra) {
+// The runtime starts no recorded process or reason accounts for. A reason is keyed by the start, or plain text when
+// there is a single runtime start to match.
+function openRuntimeStarts(run) {
+  const { recorded: { evidence }, unnamedFrom } = run;
+  return unnamedFrom.filter((from) => !processesStartedAt(from, run).length
+    && !(evidence?.byStart[from] || (evidence?.text && unnamedFrom.length === 1)));
+}
+function issuesOf(run) {
+  const { launched, recorded } = run;
   if (!recorded.resolved) return [unresolvedIssue([...launched.keys()])];
   const names = new Set(recorded.processes.map((p) => p.name));
   const missing = [...launched].filter(([name]) => !names.has(name)).map(([name, from]) => unfollowedIssue(name, from));
-  const open = openRuntimeStarts(unnamedFrom, recorded, extra);
+  const open = openRuntimeStarts(run);
   const unnamed = open.length ? [runtimeIssue(open)] : [];
   return [...missing, ...unnamed, ...recorded.processes.flatMap(followIssues)];
 }
@@ -115,6 +119,23 @@ function runtimeSiteIds({ from, launch, names, runtime }) {
   }
   return launch && (!names.length || runtime.length) ? [from] : [];
 }
+// A process not followed yet, or one whose pages are a recorded boundary, may open a page; one recorded with an empty
+// `userTasks` opens none.
+const opensPage = (p) => !p?.userTasks || p.userTasks.length > 0;
+const attributesOf = (guards) => [...new Set(guards.flatMap((g) => g.attributes))];
+// The processes of one page that open a page of their own, each with the values the code checks before the start
+// (start-guards.mjs): `[{ name, attributes }]`. `name` is null for a runtime start no recorded process accounts for.
+function returningProcesses(fact, byName, run) {
+  const { names, guards } = fact;
+  const named = names.filter((name) => opensPage(byName.get(name)))
+    .map((name) => ({ name, attributes: attributesOf(guards.filter((g) => g.names.includes(name))) }));
+  const sites = runtimeSiteIds(fact);
+  if (!sites.length) return named;
+  const recorded = [...new Set(sites.flatMap((from) => processesStartedAt(from, run)))];
+  const attributes = attributesOf(guards.filter((g) => g.runtime));
+  const atRuntime = recorded.filter((p) => opensPage(p) && !names.includes(p.name)).map((p) => ({ name: p.name, attributes }));
+  return [...named, ...atRuntime, ...(recorded.length ? [] : [{ name: null, attributes }])];
+}
 // The started processes, their user-task pages and the plan's open questions — or null when the code starts none.
 // `sources`: `[{ from, launch, names, runtime }]`, one per page the run covers (the page, its section, its folded
 // sub-pages); `runtime` lists the page's launch calls that name no process, one site each (`method <name>`). A page
@@ -132,11 +153,9 @@ export function launchedProcessesInfo({ sources, manifest }) {
     ...[...launched].map(([name, from]) => ({ ...(byName.get(name) || { name, unfollowed: true }), from })),
     ...extra.map((p) => ({ ...p, from: [] })),
   ];
-  // A recorded process that names no start accounts for a runtime start only when the run has exactly one.
-  const recordedFor = (sites) => recorded.processes.filter((p) => p.startedFrom.some((s) => sites.includes(s))
-    || (sites.length > 0 && unnamedFrom.length === 1 && !p.startedFrom.length && !launched.has(p.name)));
-  const starts = returningStarts(facts, { byName, siteIds: runtimeSiteIds, recordedFor });
-  return { evidence: recorded.evidence, unnamedFrom, processes, starts, issues: issuesOf(launched, unnamedFrom, recorded, extra) };
+  const run = { launched, unnamedFrom, recorded };
+  const starts = facts.map((f) => ({ from: f.from, processes: returningProcesses(f, byName, run) })).filter((s) => s.processes.length);
+  return { evidence: recorded.evidence, unnamedFrom, processes, starts, issues: issuesOf(run) };
 }
 
 // The Classic user-task pages the plan decides on.

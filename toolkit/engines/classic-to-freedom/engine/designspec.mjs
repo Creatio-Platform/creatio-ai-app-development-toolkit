@@ -4186,16 +4186,14 @@ function openEditPageGroups(info, typed, pageKey, ctx) {
 // The processes the pages of the run start: the user-task pages they open, on the root form page, and what each page
 // that starts one owes when the user comes back to it (process-return.mjs), on that page's own key.
 const STARTED_TITLE = "Processes this page starts";
-const startsOn = (result, from) => (result.launchedProcesses?.starts || []).filter((s) => s.from === from).flatMap((s) => s.processes);
-function returnGroups(result, from, key, ctx, options, before = []) {
-  const processes = startsOn(result, from);
-  const rows = [...before, ...(processes.length ? processReturnRows(processes, esc, options) : [])];
-  return rows.length ? [pageGroup(key, STARTED_TITLE, rows, ctx)] : [];
+function returnRows(result, from, options) {
+  const processes = (result.launchedProcesses?.starts || []).filter((s) => s.from === from).flatMap((s) => s.processes);
+  return processes.length ? processReturnRows(processes, esc, options) : [];
 }
-function startedProcessGroups(result, pageKey, ctx) {
-  const pages = pageTree(result).filter((p) => p.pageKey && p.pageKey !== pageKey && p.node.processStarts?.length);
-  return [...returnGroups(result, result.processStarts?.[0]?.from, pageKey, ctx, {}, launchedProcessesRows(result.launchedProcesses, esc)),
-    ...pages.flatMap((p) => returnGroups(result, p.node.processStarts[0].from, p.pageKey, ctx, {}))];
+function startedProcessGroups(result, ctx) {
+  return pageTree(result).filter((p) => p.pageKey).map(({ pageKey, node }) => pageGroup(pageKey, STARTED_TITLE,
+    [...(node === result ? launchedProcessesRows(result.launchedProcesses, esc) : []), ...returnRows(result, node.processStarts?.[0]?.from)], ctx))
+    .filter((g) => g.rows.length);
 }
 // What the run owes. An object whose process steps the user refused to change owes one row: that it stays as it is.
 export function checklistGroups(result, opts = {}) {
@@ -4219,10 +4217,11 @@ export function plannedGroups(result, opts = {}) {
   // A process page's buttons, its way out, the steps that open it and the stand check (process-page.mjs).
   if (isMain) G("Process page", processPageRows(result.processPage, esc));
   // The Classic user-task pages of the processes the page starts (launched-processes.mjs).
-  if (isMain) groups.push(...startedProcessGroups(result, pageKey, ctx));
+  if (isMain) groups.push(...startedProcessGroups(result, ctx));
   if (isMain) groups.push(...openEditPageGroups(result.openEditPage, typed, pageKey, ctx));
   const { listConfirmOnMain, sectionLogicKey } = emitListPageGroups(groups, G, pageKey, isMain, pm, result, ctx);
-  if (isMain && groups.some((g) => g.pageKey === LIST_PAGE_KEY)) groups.push(...returnGroups(result, "section", LIST_PAGE_KEY, ctx, { list: true }));
+  const listStartRows = isMain && groups.some((g) => g.pageKey === LIST_PAGE_KEY) ? returnRows(result, "section", { list: true }) : [];
+  if (listStartRows.length) groups.push(pageGroup(LIST_PAGE_KEY, STARTED_TITLE, listStartRows, ctx));
   // Form — Layout (top-level tab/region placement) + Coverage (machine-verifiable counts/components) — see helpers.
   const regionOf = regionResolver(cs.viewConfigDiff || [], cs.resources || {});
   G("Form — Layout (by tab/region)", buildLayoutGroupRows(cs, regionOf));
@@ -4916,7 +4915,9 @@ function reachedSources(bodies, ctx) {
   });
   return { sources, missing };
 }
-const firedRequests = (o) => (isRemove(o) ? [] : o.requests || [opRequest(o)]);
+// The elements of the built view config whose click sends `request`, each with its `clicked` configuration as JSON.
+const firingElements = (ctx, request) => configView(ctx).components.filter(({ node }) => !isRemove(node) && listedRequests(node).includes(request))
+  .map(({ name, node }) => ({ name, clicked: JSON.stringify(node.clicked ?? node.values?.clicked) }));
 // A request fired one step removed: a built element fires a custom page request, and that request's handler sends the
 // platform request — itself, or through a module the page imports in its `define()` deps, followed through the
 // modules THAT module imports, whose sources the payload carries (`--built.modules`). Only the module functions the
@@ -6764,7 +6765,7 @@ const VK_BY_TYPE = new Map([["detailfilter", (vk, ctx) => resolveQuickFilterVk(v
   ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["inheritedcondition", resolveInheritedConditionVk], ["quality", resolveQualityVk], ["servercode", resolveServerCodeVk],
   ["unrouted", resolveUnroutedVk], ["premise", resolvePremiseVk], ["adjustment", resolveAdjustmentVk],
   ...[...PROCESS_VK_RESOLVERS, ...LAUNCHED_VK_RESOLVERS, ...OPEN_EDIT_VK_RESOLVERS].map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc, opRequest, sendsRequestList, pageCode })]),
-  ...PROCESS_RETURN_VK_RESOLVERS.map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc, reEsc, typeSent, handlerEntries, reachedSources, firedRequests, unfiledModuleText })])]);
+  ...PROCESS_RETURN_VK_RESOLVERS.map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc, reEsc, typeSent, handlerEntries, reachedSources, firingElements, unfiledModuleText })])]);
 export function resolveVk(vk, ctx) {
   if (!vk) return ["☐ confirm on-stand", "not derivable from get-page — confirm (render / on-stand query)", "skip"];
   if (VK_LIST.has(vk.type)) return vk.type === "listcolumns" ? resolveListColumnsVk(vk, ctx) : resolveQuickFilterVk(vk, ctx, "list");

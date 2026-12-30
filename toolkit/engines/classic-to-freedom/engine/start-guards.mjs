@@ -2,14 +2,15 @@
 //
 // `mbStartApproval` starts the process only when `!this.get("MbApproved")`: the check stands between the button and
 // the launch. The Freedom start must check the same values, and read them from the database, because a page that was
-// covered by the process page shows the values from before it. This module reads those checks off the parsed schema;
-// it follows a condition into the page's own methods and local variables, and a launch back to the methods that call
-// the launching one. A read of the syntax tree: nothing is evaluated.
+// covered by the process page shows the values from before it. This module reads those checks off the page's methods;
+// it follows a condition into the methods and local variables it uses, and a launch back to the methods that call the
+// launching one, across the page's schema layers. A read of the syntax tree: nothing is evaluated.
 
-const isFunctionNode = (n) => n?.type === "FunctionExpression" || n?.type === "ArrowFunctionExpression";
-const childNodes = (node) => Object.values(node).flat().filter((c) => c && typeof c.type === "string");
-const keyOf = (p) => (p.key?.type === "Literal" ? String(p.key.value) : p.key?.name);
+import { childNodesOf, isFnNode } from "../../_page-quality/engine/ast.mjs";
+import { processLaunchAt } from "./engine.mjs";
+
 const memberName = (n) => (n?.type === "MemberExpression" && !n.computed ? n.property.name : null);
+const calledMember = (n) => (n.type === "CallExpression" ? memberName(n.callee) : null);
 
 function nodesOf(root) {
   const out = [];
@@ -17,14 +18,9 @@ function nodesOf(root) {
   while (stack.length) {
     const node = stack.pop();
     out.push(node);
-    stack.push(...childNodes(node));
+    stack.push(...childNodesOf(node));
   }
   return out;
-}
-// The functions of the schema's `methods` block, by name.
-function schemaMethods(ast) {
-  const block = nodesOf(ast).find((n) => n.type === "Property" && keyOf(n) === "methods" && n.value.type === "ObjectExpression");
-  return new Map((block?.value.properties || []).filter((p) => p.type === "Property" && isFunctionNode(p.value)).map((p) => [keyOf(p), p.value]));
 }
 
 // ---- the conditions on the way to a node ------------------------------------------------------------------------
@@ -43,7 +39,7 @@ function guardedChildren(node, tests) {
     return [[node.test, tests], [node.consequent, inner], [node.alternate, inner]].filter(([n]) => n);
   }
   if (node.type === "LogicalExpression") return [[node.left, tests], [node.right, [...tests, node.left]]];
-  if (node.type !== "BlockStatement") return childNodes(node).map((c) => [c, tests]);
+  if (node.type !== "BlockStatement") return childNodesOf(node).map((c) => [c, tests]);
   let before = tests;
   return node.body.map((s) => {
     const entry = [s, before];
@@ -51,16 +47,21 @@ function guardedChildren(node, tests) {
     return entry;
   });
 }
-// The nodes `isTarget` accepts inside `fn`, each with the conditions on the way to it.
-function targetsIn(fn, isTarget) {
-  const found = [];
+// What one body of `method` does that matters here: the processes it launches and the page methods it uses
+// (`this.name`, and its own method in the layer below through `callParent`), each with the conditions on the way to it.
+function readBody(method, fn, methods) {
+  const launches = [];
+  const uses = [];
   const stack = [[fn.body, []]];
   while (stack.length) {
     const [node, tests] = stack.pop();
-    if (isTarget(node)) found.push({ node, tests });
+    const launch = processLaunchAt(node);
+    if (launch) launches.push({ launch, tests });
+    const used = calledMember(node) === "callParent" ? method : memberName(node);
+    if (methods.has(used)) uses.push({ used, tests });
     stack.push(...guardedChildren(node, tests));
   }
-  return found;
+  return { method, fn, launches, uses };
 }
 
 // ---- the values a condition reads -------------------------------------------------------------------------------
@@ -68,7 +69,7 @@ function targetsIn(fn, isTarget) {
 const localsOf = (fn) => new Map(nodesOf(fn).filter((n) => n.type === "VariableDeclarator" && n.id.type === "Identifier" && n.init).map((n) => [n.id.name, n.init]));
 // The attribute a node reads: `this.get("X")` or `this.$X`; null for anything else. A dotted name is a resource path.
 function attributeRead(node) {
-  if (node.type === "CallExpression" && memberName(node.callee) === "get") {
+  if (calledMember(node) === "get") {
     const name = node.arguments[0]?.value;
     return typeof name === "string" && !name.includes(".") ? name : null;
   }
@@ -79,49 +80,60 @@ function attributeRead(node) {
 function attributesRead(tests, fn, methods) {
   const out = new Set();
   const seen = new Set();
-  const stack = tests.map((node) => ({ node, locals: localsOf(fn) }));
+  const own = localsOf(fn);
+  const stack = tests.map((node) => ({ node, locals: own }));
   while (stack.length) {
     const { node, locals } = stack.pop();
     if (seen.has(node)) continue;
     seen.add(node);
     const name = attributeRead(node);
     if (name) out.add(name);
-    const called = node.type === "CallExpression" ? methods.get(memberName(node.callee)) : null;
-    if (called) stack.push({ node: called.body, locals: localsOf(called) });
+    const called = (methods.get(calledMember(node)) || []).filter((f) => !seen.has(f.body));
+    stack.push(...called.map((f) => ({ node: f.body, locals: localsOf(f) })));
     const local = node.type === "Identifier" ? locals.get(node.name) : null;
     if (local) stack.push({ node: local, locals });
-    stack.push(...childNodes(node).map((c) => ({ node: c, locals })));
+    stack.push(...childNodesOf(node).map((c) => ({ node: c, locals })));
   }
   return out;
 }
 
-// The conditions that decide whether the method `name` runs: those around each use of it (`this.name`) in the page's
-// other methods, and around the methods those are in.
-function callerAttributes(name, methods) {
+// The bodies of a method that run: the effective one, and the one below it while the body calls `callParent`.
+function runningBodies(bodies) {
+  const end = bodies.findIndex((fn) => !nodesOf(fn).some((n) => calledMember(n) === "callParent"));
+  return end < 0 ? bodies : bodies.slice(0, end + 1);
+}
+// The conditions that decide whether `launching`, one body of a method, runs: those around each use of the method in the
+// page's other bodies, and around the methods those are in.
+function callerAttributes(launching, read, methods) {
   const out = new Set();
-  const seen = new Set([name]);
+  const seen = new Set([launching.method]);
   for (const target of seen) {
-    for (const [caller, fn] of methods) {
-      const uses = caller === target ? [] : targetsIn(fn, (n) => memberName(n) === target);
-      if (!uses.length) continue;
-      seen.add(caller);
-      attributesRead(uses.flatMap((u) => u.tests), fn, methods).forEach((a) => out.add(a));
+    for (const { method, fn, uses } of read) {
+      const at = fn === launching.fn ? [] : uses.filter((u) => u.used === target);
+      if (!at.length) continue;
+      seen.add(method);
+      attributesRead(at.flatMap((u) => u.tests), fn, methods).forEach((a) => out.add(a));
     }
   }
   return out;
 }
 
 // The record's identifier says which record the process gets, not whether it may start.
-const NOT_A_GUARD = new Set(["Id"]);
-// Every launch of the schema's methods with the attributes checked before it: `[{ names, runtime, attributes }]`.
-// `launchOf(node)` is the parser's reading of a launch (`{ names, runtime }`), null for any other node.
-export function startGuardsOf(ast, launchOf) {
-  const methods = schemaMethods(ast);
-  return [...methods].flatMap(([name, fn]) => {
-    const launches = targetsIn(fn, (n) => launchOf(n) !== null);
-    if (!launches.length) return [];
-    const before = callerAttributes(name, methods);
-    return launches.map(({ node, tests }) => ({ ...launchOf(node),
-      attributes: [...new Set([...before, ...attributesRead(tests, fn, methods)])].filter((a) => !NOT_A_GUARD.has(a)).sort((a, b) => a.localeCompare(b, "en")) }));
+const isGuard = (attribute) => attribute !== "Id";
+// Every launch of a page with the attributes checked before it: `[{ names, runtime, attributes }]`. `methods` is the
+// page's code (process-completion.mjs `pageCodeOf`): each method's bodies, the effective one first.
+export function startGuardsOf(pageMethods) {
+  const methods = new Map([...pageMethods].map(([name, bodies]) => [name, runningBodies(bodies.filter(isFnNode))]));
+  const read = [...methods].flatMap(([method, bodies]) => bodies.map((fn) => readBody(method, fn, methods)));
+  return read.filter((r) => r.launches.length).flatMap((body) => {
+    const before = callerAttributes(body, read, methods);
+    return body.launches.map(({ launch, tests }) => ({ ...launch,
+      attributes: [...new Set([...before, ...attributesRead(tests, body.fn, methods)])].filter(isGuard).sort((a, b) => a.localeCompare(b, "en")) }));
   }).filter((g) => g.attributes.length);
+}
+// The guards reduced to columns of the record: any other attribute is page state, which the database does not hold.
+// `columns` lists them; when it is empty nothing tells the two apart, and `whenUnknown` is the answer.
+export function columnGuards(guards, columns, whenUnknown = guards) {
+  if (!columns.length) return whenUnknown;
+  return guards.map((g) => ({ ...g, attributes: g.attributes.filter((a) => columns.includes(a)) }));
 }

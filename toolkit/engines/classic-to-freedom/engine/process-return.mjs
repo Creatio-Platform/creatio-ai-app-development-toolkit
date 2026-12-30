@@ -9,35 +9,15 @@
 // Pure functions: no I/O. `launched-processes.mjs` says which page starts which process; designspec supplies the reader of
 // the built page's code.
 
-import { code, plainObject, MISSING, VERIFY, DONE } from "./process-page.mjs";
+import { code, plainObject, MISSING, VERIFY, DONE, SAVE_RECORD_REQUEST, UNSAVED_DATA_ATTRIBUTE } from "./process-page.mjs";
 
 const RUN_REQUEST = "crt.RunBusinessProcessRequest";
 const RESUME_REQUEST = "crt.HandleViewModelResumeRequest";
 const LOAD_REQUEST = "crt.LoadDataRequest";
-const SAVE_REQUEST = "crt.SaveRecordRequest";
 const RECIPE = "`process-page.md` → *Returning from the process page*";
 const RUNTIME_NAME = "the process named at runtime";
 
-// ---- which pages owe it ------------------------------------------------------------------------------------------
-
-// A process not followed yet, or one whose pages are a recorded boundary, may open a page; one recorded with an
-// empty `userTasks` opens none.
-const opensPage = (p) => !p?.userTasks || p.userTasks.length > 0;
-const unionOf = (guards) => [...new Set(guards.flatMap((g) => g.attributes))];
-// The starts that open a page: `[{ from, processes: [{ name, attributes }] }]`, one entry per page (or section).
-// `name` is null for a runtime start no recorded process accounts for. `recordedFor(siteIds)` names the recorded
-// processes of a page's runtime sites.
-export function returningStarts(facts, { byName, siteIds, recordedFor }) {
-  return facts.map((f) => {
-    const guards = f.guards || [];
-    const named = f.names.map((name) => ({ name, entry: byName.get(name), attributes: unionOf(guards.filter((g) => g.names.includes(name))) }));
-    const sites = siteIds(f);
-    const recorded = recordedFor(sites).filter((p) => !f.names.includes(p.name));
-    const atRuntime = sites.length && !recorded.length ? [{ name: null }] : recorded;
-    const runtime = atRuntime.map((p) => ({ name: p.name, entry: p.name === null ? undefined : p, attributes: unionOf(guards.filter((g) => g.runtime)) }));
-    return { from: f.from, processes: [...named, ...runtime].filter((p) => opensPage(p.entry)).map(({ name, attributes }) => ({ name, attributes })) };
-  }).filter((s) => s.processes.length);
-}
+// ---- what a page owes ------------------------------------------------------------------------------------------
 
 const nameText = (p, esc) => (p.name === null ? RUNTIME_NAME : code(esc(p.name)));
 const listText = (names, esc) => names.map((n) => code(esc(n))).join(", ");
@@ -72,56 +52,46 @@ export function processReturnRows(processes, esc, { list = false } = {}) {
 
 // ---- the plan-vs-built rows --------------------------------------------------------------------------------------
 
-const sends = (sources, request, helpers) => sources.some((s) => helpers.typeSent(s, request));
-// The ways the built page starts a process: each handler whose code (with the module functions it reaches) sends the
-// run request, and each element that fires it itself. A page handler of the run request takes part in every start.
-// Returns `{ starts: [{ via, sources }], missing }`, or null when the page's handlers cannot be read.
+const sends = (sources, request, { typeSent }) => sources.some((s) => typeSent(s, request));
+const unfiled = (missing, { unfiledModuleText }) => (missing.length ? ` (${unfiledModuleText(missing[0])})` : "");
+// The ways the built page starts a process: each element that fires the run request, and each handler whose code (with
+// the module functions it reaches) sends it. `sources` is the code and configuration of one start; a page handler of the
+// run request takes part in every start. Null when the page's handlers cannot be read.
 function builtStarts(ctx, helpers) {
-  const { esc, handlerEntries, reachedSources, firedRequests } = helpers;
+  const { esc, handlerEntries, reachedSources, firingElements } = helpers;
   const entries = handlerEntries(ctx);
   if (!entries) return null;
   const around = reachedSources(entries.get(RUN_REQUEST) || [], ctx);
-  const missing = new Set(around.missing);
-  const starts = ctx.ops.filter((o) => firedRequests(o).includes(RUN_REQUEST)).map((o) => ({ via: code(esc(o.name)), sources: around.sources }));
-  for (const [request, bodies] of entries) {
-    if (request === RUN_REQUEST) continue;
-    for (const body of bodies) {
-      const reached = reachedSources([body], ctx);
-      reached.missing.forEach((m) => missing.add(m));
-      if (sends(reached.sources, RUN_REQUEST, helpers)) starts.push({ via: `the handler of ${code(esc(request))}`, sources: [...reached.sources, ...around.sources] });
-    }
-  }
-  return { starts, missing: [...missing] };
+  const handlers = [...entries].filter(([request]) => request !== RUN_REQUEST)
+    .flatMap(([request, bodies]) => bodies.map((body) => ({ via: `the handler of ${code(esc(request))}`, ...reachedSources([body], ctx) })));
+  const elements = firingElements(ctx, RUN_REQUEST).map((e) => ({ via: code(esc(e.name)), sources: [e.clicked] }));
+  return {
+    starts: [...elements, ...handlers.filter((h) => sends(h.sources, RUN_REQUEST, helpers))].map((s) => ({ via: s.via, sources: [...s.sources, ...around.sources] })),
+    missing: [...around.missing, ...handlers.flatMap((h) => h.missing)],
+  };
 }
-const unfiled = (missing, { unfiledModuleText }) => (missing.length ? ` (${unfiledModuleText(missing[0])})` : "");
-// The starts of the page, or the verdict that says why they cannot be judged.
-function readStarts(ctx, what, helpers) {
-  if (ctx.entryAbsent) return { verdict: helpers.absentEntry(ctx, what) };
-  const built = builtStarts(ctx, helpers);
-  if (!built) return { verdict: [VERIFY, `${what} not checked: the page entry carries no readable \`handlers\` — pass get-page's bundle whole`, "unverified"] };
-  if (built.starts.length) return { built };
-  return { verdict: [VERIFY, `nothing on the page sends ${code(RUN_REQUEST)}${unfiled(built.missing, helpers)} — build the start, or record the decision that drops it (\`--decide D<N>\`)`, "unverified"] };
-}
+// A resolver that judges the starts of the page: `judge(vk, ctx, helpers, built)`. A page nobody read, one whose handlers
+// cannot be read and one that starts nothing have the same answer for every row.
+const withStarts = (what, judge) => (vk, ctx, helpers) => {
+  if (ctx.entryAbsent) return helpers.absentEntry(ctx, what);
+  if (ctx._processStarts === undefined) ctx._processStarts = builtStarts(ctx, helpers);
+  const built = ctx._processStarts;
+  if (!built) return [VERIFY, `${what} not checked: the page entry carries no readable \`handlers\` — pass get-page's bundle whole`, "unverified"];
+  if (built.starts.length) return judge(vk, ctx, helpers, built);
+  return [VERIFY, `nothing on the page sends ${code(RUN_REQUEST)}${unfiled(built.missing, helpers)} — build the start, or record the decision that drops it (\`--decide D<N>\`)`, "unverified"];
+};
 
-const SAVES_AT_START = /\bsaveAtProcessStart["']?\s*:\s*(?:true|!0)\b/;
-const READS_UNSAVED = /\bHasUnsavedData\b/;
+const SAVES_AT_START = /\bsaveAtProcessStart["']?\s*:\s*true\b/;
 // The reload overwrites what the user typed and did not save. The start keeps it by saving the record first, or the
 // resume handler looks at the page's unsaved-changes flag.
-function keepsEdits(built, resume, ctx, helpers) {
-  if (resume.some((s) => READS_UNSAVED.test(s))) return true;
-  const config = JSON.stringify(plainObject(ctx.page).viewConfig ?? null);
-  return built.starts.every(({ sources }) => sources.some((s) => SAVES_AT_START.test(s)) || sends(sources, SAVE_REQUEST, helpers)
-    || SAVES_AT_START.test(config));
-}
-function resolveProcessReturnVk(vk, ctx, helpers) {
-  const { built, verdict } = readStarts(ctx, "the reload after the process page", helpers);
-  if (verdict) return verdict;
+const keepsEdits = (starts, resume, helpers) => resume.some((s) => s.includes(UNSAVED_DATA_ATTRIBUTE))
+  || starts.every(({ sources }) => sources.some((s) => SAVES_AT_START.test(s)) || sends(sources, SAVE_RECORD_REQUEST, helpers));
+function judgeReload(vk, ctx, helpers, { starts }) {
   const resume = helpers.reachedSources(helpers.handlerEntries(ctx).get(RESUME_REQUEST) || [], ctx);
-  const starter = built.starts.map((s) => s.via).join(", ");
   if (!sends(resume.sources, LOAD_REQUEST, helpers)) {
-    return [VERIFY, `${starter} starts a process, and no ${code(RESUME_REQUEST)} handler sends ${code(LOAD_REQUEST)}${unfiled(resume.missing, helpers)} — the page keeps the values from before the process; add the handler (${RECIPE})`, "unverified"];
+    return [VERIFY, `${starts.map((s) => s.via).join(", ")} starts a process, and no ${code(RESUME_REQUEST)} handler sends ${code(LOAD_REQUEST)}${unfiled(resume.missing, helpers)} — the page keeps the values from before the process; add the handler (${RECIPE})`, "unverified"];
   }
-  if (!vk.list && !keepsEdits(built, resume.sources, ctx, helpers)) {
+  if (!vk.list && !keepsEdits(starts, resume.sources, helpers)) {
     return [VERIFY, `the reload drops the edits the user did not save: start the process with \`saveAtProcessStart: true\` (${RECIPE})`, "unverified"];
   }
   return [DONE, `a ${code(RESUME_REQUEST)} handler sends ${code(LOAD_REQUEST)}`, "ok"];
@@ -131,18 +101,15 @@ function resolveProcessReturnVk(vk, ctx, helpers) {
 const LOADS_MODEL = [/\bModel\s*\.\s*create\s*\(/, /\.\s*load\s*\(/];
 const OTHER_READ = /\b(?:EntitySchemaQuery|SelectQuery|HttpClientService)\b/;
 const readsDatabase = (sources) => sources.some((s) => OTHER_READ.test(s)) || LOADS_MODEL.every((re) => sources.some((s) => re.test(s)));
-function resolveProcessGuardVk(vk, ctx, helpers) {
-  const { esc, reEsc } = helpers;
-  const { built, verdict } = readStarts(ctx, "the check before the start", helpers);
-  if (verdict) return verdict;
-  // A constant that holds a column name stands outside the functions the start reaches.
-  const names = (a, sources) => sources.some((s) => new RegExp(String.raw`\b${reEsc(a)}\b`).test(s))
-    || [...ctx.modules.values()].some((s) => new RegExp(String.raw`(["'\`])${reEsc(a)}\1`).test(s));
-  const open = built.starts.filter(({ sources }) => !readsDatabase(sources) || !vk.attributes.some((a) => names(a, sources)));
-  // Which process a start names is not always readable, so a page that also starts a process Classic does not guard is
-  // held to one guarded start per guarded process.
-  if (open.length <= vk.unguarded && open.length < built.starts.length) return [DONE, `the start reads the database before it sends ${code(RUN_REQUEST)}`, "ok"];
-  return [VERIFY, `${open.map((s) => s.via).join(", ")} starts the process without reading ${listText(vk.attributes, esc)} from the database${unfiled(built.missing, helpers)} — the value on the page may be older than the record (${RECIPE})`, "unverified"];
+// The code names the value, or a constant of a filed module holds its name.
+const namesValue = (name, sources, modules, { reEsc }) => sources.some((s) => new RegExp(String.raw`\b${reEsc(name)}\b`).test(s))
+  || [...modules.values()].some((s) => new RegExp(String.raw`(["'\`])${reEsc(name)}\1`).test(s));
+function judgeGuard(vk, ctx, helpers, { starts, missing }) {
+  const open = starts.filter(({ sources }) => !readsDatabase(sources) || !vk.attributes.some((a) => namesValue(a, sources, ctx.modules, helpers)));
+  // Which process a start names is not always readable, so a page that also starts processes Classic does not guard may
+  // have as many starts without the read.
+  if (open.length <= vk.unguarded && open.length < starts.length) return [DONE, `the start reads the database before it sends ${code(RUN_REQUEST)}`, "ok"];
+  return [VERIFY, `${open.map((s) => s.via).join(", ")} starts the process without reading ${listText(vk.attributes, helpers.esc)} from the database${unfiled(missing, helpers)} — the value on the page may be older than the record (${RECIPE})`, "unverified"];
 }
 
 // `--built.processStartCheck`: [{ page, process, outcome: "completed", pageData: "updated" | "stale",
@@ -161,5 +128,6 @@ function resolveProcessStartCheckVk(vk, ctx, { esc }) {
     return [VERIFY, "press the button again and record `secondStart`: `refused`, `started`, or `not applicable` when completing the process does not change what Classic checks", "unverified"];
   return [DONE, `${name} started from the button and completed; the page showed the new values${vk.guarded && record.secondStart === "refused" ? " and refused a second start" : ""}`, "ok"];
 }
-export const PROCESS_RETURN_VK_RESOLVERS = Object.freeze([["processreturn", resolveProcessReturnVk], ["processguard", resolveProcessGuardVk],
+export const PROCESS_RETURN_VK_RESOLVERS = Object.freeze([["processreturn", withStarts("the reload after the process page", judgeReload)],
+  ["processguard", withStarts("the check before the start", judgeGuard)],
   ["processstartcheck", resolveProcessStartCheckVk]]);

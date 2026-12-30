@@ -100,6 +100,12 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
     () => /⚠ verify/.test(verify(direct(`[${INLINE_RESUME}]`), GUARD)) && /✅ Done/.test(verify(direct(`[${RUN_CHECK}]`), GUARD)),
     () => [verify(direct(`[${INLINE_RESUME}]`), GUARD), verify(direct(`[${RUN_CHECK}]`), GUARD)]);
 
+  const second = { ...button, name: "OtherButton", clicked: { request: "crt.RunBusinessProcessRequest", params: { processName: "MbOther" } } };
+  const twoButtons = direct(`[${INLINE_RESUME}]`);
+  twoButtons.pages.main.viewConfig = [button, second];
+  check("process return: with two buttons, one that saves at the start does not answer for the one that does not",
+    () => /⚠ verify.*saveAtProcessStart/.test(verify(twoButtons, RETURN)), () => verify(twoButtons, RETURN));
+
   // ---- the values the Classic code checks are read from the database
   check("process start check: the plan names the value the Classic start checks, and what the page reloads",
     () => /before `MbApproveContractProcess` it reads `MbApproved` from the database/.test(run.plan) && /the page MbContractPage reloads its data after `MbApproveContractProcess`/.test(run.plan),
@@ -128,6 +134,13 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
   for (const [where, [methods, want]] of Object.entries(shapes)) {
     check(`process start check: a Classic check ${where} is read as ${want || "no value to re-read"}`, () => guardsOf(methods) === want, () => guardsOf(methods));
   }
+  const layer = (methods, name = "MbContractPage") => ({ pkg: name, body: `define("${name}",[],function(){return{entitySchemaName:"MbContract",methods:{${methods}},diff:[]};});` });
+  const layered = (...layers) => runMigration(manifest({ schemas: layers })).launchedProcesses.starts[0].processes[0].attributes.join();
+  const LOWER = layer(`mbRun:function(){if(this.get("MbLocked")){return;}${RUN};}`, "MbBasePage");
+  check("process start check: a check in one schema layer guards a launch in another; an overridden check counts only when the override calls its parent",
+    () => layered(LOWER, layer('mbClick:function(){if(this.get("MbApproved")){return;}this.mbRun();}')) === "MbApproved,MbLocked"
+      && layered(LOWER, layer(`mbRun:function(){if(this.get("MbApproved")){return;}${RUN};}`)) === "MbApproved"
+      && layered(LOWER, layer('mbRun:function(){if(this.get("MbApproved")){return;}this.callParent(arguments);}')) === "MbApproved,MbLocked");
   check("process start check: with the object's columns known, an attribute that is no column is page state and is not named",
     () => guardsOf(`mbRun:function(){if(this.get("MbApproved")||this.get("CanRun")){return;}${RUN};}`, { entityColumns: { MbApproved: { type: "Boolean" } } }) === "MbApproved");
   const free = runMigration(manifest({ schemas: [{ pkg: "MbMigrationBench", body: `define("MbContractPage",[],function(){return{entitySchemaName:"MbContract",methods:{mbRun:function(){${RUN};}},diff:[]};});` }] }));
