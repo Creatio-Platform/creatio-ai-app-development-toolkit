@@ -91,12 +91,15 @@ function browserChecksLine(notes) {
 }
 // `Layout check: measured — <what the script answered>` or `Layout check: not checked — <why>`, the line a page-writing
 // task writes beside its count: whether the heights of the page's blocks were measured on the running page. Read like
-// the count. A task that wrote neither says nothing, which the report shows as not checked.
+// the count. Only an answer that says `none stretched` is `clean`: a stretched block, a script that measured nothing
+// and an answer in other words are each shown to a person.
 const LAYOUT_CHECK = /^[\s*-]*Layout check[\s:*]*(measured|not checked)\b[\s*]*/i;
 export function layoutCheckOf(notes) {
   const found = lastNotesLine(notes, LAYOUT_CHECK);
   if (!found) return null;
-  return { measured: found.m[1].toLowerCase() === "measured", text: tailOf(found) };
+  const measured = found.m[1].toLowerCase() === "measured";
+  const text = tailOf(found);
+  return { measured, clean: measured && /none stretched/i.test(text), text };
 }
 export const browserChecksOf = (notes) => browserChecksLine(notes)?.n ?? null;
 // Whether the task saved its page's body. Only an explicit `Page saved: no` says it did not: a task that does not
@@ -135,14 +138,16 @@ function browserExercise(tasks, declined = false) {
       page.exercised = n > 0 && !declined;
       page.evidence = { task: t, n, text: line?.text || "", reported: !!line };
     }
-    // A save starts the layout over too: a height measured before it is not the page's height now.
-    page.layout = layoutCheckOf(t.notes) || (startsOver ? null : page.layout);
+    // A save starts the layout over too: a height measured before it is not the page's height now. A task that saved
+    // nothing can add a measurement, never take one away.
+    const layout = layoutCheckOf(t.notes);
+    if (startsOver || layout?.measured || !page.layout) page.layout = layout;
     page.tasks.push(t);
     pages.set(t.writesTo, page);
   }
   const all = [...pages.values()];
-  return { exercised: all.filter((p) => p.exercised), unexercised: all.filter((p) => !p.exercised), capBreaches,
-    layoutUnchecked: all.filter((p) => holdsBlocks(p.pageKey) && (!p.exercised || !p.layout?.measured)) };
+  return { exercised: all.filter((p) => p.exercised), unexercised: all.filter((p) => !p.exercised), capBreaches, declined,
+    layoutOpen: all.filter((p) => holdsBlocks(p.pageKey) && (declined || !p.layout?.clean)) };
 }
 // BUILT, NOT EXERCISED on stderr, so a caller reading stderr alone learns which pages still need a person; "" for
 // any other verdict. It is a note, not an exit-2 leg: every task closed and every built row checks out, so the exit
@@ -172,11 +177,11 @@ export function browserAnswerUnreadNote(report) {
 // `answer` is `{ line, unread }` from `readWorklogBrowserAnswer`: the recorded `Browser:` line, and why worklog.md could
 // not be read. An unread answer is said first, whatever the pages show: without it a recorded `Browser: none` cannot
 // be applied, so a page with a reported check counts as exercised and the verdict may be greener than the answer.
-function browserSection({ exercised, unexercised, capBreaches, layoutUnchecked }, pageName, answer) {
+function browserSection({ exercised, unexercised, capBreaches, layoutOpen, declined }, pageName, answer) {
   const blocks = [answer.unread ? answerUnreadLines(answer.unread) : [],
     unexercised.length ? unexercisedLines(unexercised, pageName, answer) : [],
     exercised.length ? exercisedLines(exercised, pageName) : [],
-    layoutUnchecked.length ? layoutUncheckedLines(layoutUnchecked, pageName) : [], capBreaches.length ? capBreachLines(capBreaches) : []];
+    layoutOpen.length ? layoutOpenLines(layoutOpen, pageName, declined) : [], capBreaches.length ? capBreachLines(capBreaches) : []];
   return blocks.filter((b) => b.length).flatMap((b, i) => (i ? ["", ...b] : b));
 }
 const answerUnreadLines = (unread) => ["## Browser answer not read", "",
@@ -193,18 +198,19 @@ function exercisedLines(exercised, pageName) {
       `- **${pageName(pageKey)}** (\`${esc(writesTo)}\`) — [${cell(t.group || t.id)}](${enc(t.file)}), ${plural(n, "check")}: `
         + (text ? cell(text) : "no account of what the checks answered"))];
 }
-// The pages whose block heights nobody measured on the running page. It never moves the verdict: `--verify` reads the
+// The pages whose block heights the running page did not confirm: not measured, or measured and not clean. It never moves the verdict: `--verify` reads the
 // row sizes off the saved schema, and what only the running page shows is a look for a person.
-function layoutUncheckedLines(pages, pageName) {
-  return [`## Layout not checked (${pages.length})`, "",
-    "The heights of these pages' blocks were not measured on the running page after the last save. Open each one and"
-      + " look for a block that is much higher than its fields, or a list pushed to the bottom of the window.", "",
-    ...pages.map(({ writesTo, pageKey, exercised, layout }) => {
-      let why = "no `Layout check` line after the last save";
-      if (!exercised) why = "the page was not opened after its last save";
-      else if (layout?.text) why = cell(layout.text);
-      return `- **${pageName(pageKey)}** (\`${esc(writesTo)}\`) — ${why}`;
-    })];
+function layoutOpenLines(pages, pageName, declined) {
+  return [`## Layout not confirmed (${pages.length})`, "",
+    "The heights of these pages' blocks were not checked on the running page after the last save, or the check did not"
+      + " come back clean. Open each one and look for a block that is much higher than its fields, or a list pushed to the"
+      + " bottom of the window.", "",
+    ...pages.map((p) => `- **${pageName(p.pageKey)}** (\`${esc(p.writesTo)}\`) — ${layoutReason(p, declined)}`)];
+}
+function layoutReason({ layout, evidence }, declined) {
+  if (declined) return "layout not checked: the user declined browser checks for this run";
+  if (layout) return `layout ${layout.measured ? "measured" : "not checked"}: ${layout.text ? cell(layout.text) : "no account of the answer"}`;
+  return evidence.n > 0 ? "layout not checked: no `Layout check` line after the last save" : "layout not checked: the page was not opened after its last save";
 }
 // Under `Browser: none` the intro says the user declined the check, because a page whose task did report one is
 // listed here too and "no build task opened them" would be false for it.

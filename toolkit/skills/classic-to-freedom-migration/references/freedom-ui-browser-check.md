@@ -194,7 +194,7 @@ A measurement, not a look: a script returns the same numbers every time, and a s
 Copy the answer into the task's `## Notes`: `Layout check: measured — <the answer>`. `page-smoke` reports fields and
 buttons, not sizes, so a run on it writes `Layout check: not checked — page-smoke cannot measure sizes`; a run with no
 browser, or a page that did not open, writes `not checked` with that reason. The result report lists every page whose
-layout was not checked.
+answer is not `none stretched`, so copy the answer word for word.
 
 ## The order: console, then error boundary, then structure
 

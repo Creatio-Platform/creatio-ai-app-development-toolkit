@@ -5961,10 +5961,10 @@ console.log("\n===== the migration result report — one artifact, computed from
       () => bare.markdown.slice(bare.markdown.indexOf("## Exercised")));
   }
   {
-    // THE LAYOUT LINE beside the count: a page whose block heights were not measured on the running page is listed for a
-    // person with the builder's reason, and the verdict stays what the count makes it.
+    // THE LAYOUT LINE beside the count: a page whose block heights the running page did not confirm is listed for a
+    // person with the builder's words, and the verdict stays what the count makes it.
     const layoutOf = (rep) => {
-      const from = rep.markdown.indexOf("## Layout not checked");
+      const from = rep.markdown.indexOf("## Layout not confirmed");
       return from < 0 ? "" : rep.markdown.slice(from).split("\n\n## ")[0];
     };
     const OPENED = "Browser checks: 1 — loads clean";
@@ -5973,19 +5973,32 @@ console.log("\n===== the migration result report — one artifact, computed from
     const smoke = exercisedRep([pageTask("l-b", "main", `${OPENED}\n- **Layout check:** not checked — page-smoke cannot measure sizes`)], tmp("result-report-layout-smoke"));
     const silent = exercisedRep([pageTask("l-c", "main", OPENED)], tmp("result-report-layout-silent"));
     check("layout check: a page measured after its last save is not listed; one opened with `page-smoke` is, with the builder's reason, and one with no line is, saying so",
-      () => layoutOf(measured) === "" && /## Layout not checked \(1\)/.test(layoutOf(smoke)) && /\) — page-smoke cannot measure sizes$/m.test(layoutOf(smoke))
+      () => layoutOf(measured) === "" && /## Layout not confirmed \(1\)/.test(layoutOf(smoke)) && /\) — layout not checked: page-smoke cannot measure sizes$/m.test(layoutOf(smoke))
         && /no `Layout check` line after the last save$/m.test(layoutOf(silent)),
       () => [measured, smoke, silent].map(layoutOf));
     check("layout check: it never moves the verdict",
       () => [measured, smoke, silent].every((r) => r.verdictColour === "green" && r.complete === true), () => [measured, smoke, silent].map((r) => r.verdictColour));
     const savedAfter = exercisedRep([pageTask("l-d", "main", MEASURED), pageTask("l-e", "main", OPENED)], tmp("result-report-layout-saved-after"));
-    const unsavedAfter = exercisedRep([pageTask("l-f", "main", MEASURED), pageTask("l-g", "main", "Browser checks: 0 — read only\nPage saved: no")], tmp("result-report-layout-unsaved-after"));
+    const unsavedAfter = exercisedRep([pageTask("l-f", "main", MEASURED), pageTask("l-g", "main", "Browser checks: 0 — read only\nPage saved: no\nLayout check: not checked — nothing was saved")], tmp("result-report-layout-unsaved-after"));
+    const stretched = exercisedRep([pageTask("l-k", "main", `${OPENED}\nLayout check: measured — STRETCHED: Top 271px, 163px of it empty`)], tmp("result-report-layout-stretched"));
+    const nothing = exercisedRep([pageTask("l-l", "main", `${OPENED}\nLayout check: measured — nothing measured: no block above another one was found`)], tmp("result-report-layout-nothing"));
+    check("layout check: a page measured as STRETCHED, or where the script measured nothing, is listed with that answer, and the verdict stays green",
+      () => /\) — layout measured: STRETCHED: Top 271px, 163px of it empty$/m.test(layoutOf(stretched)) && /\) — layout measured: nothing measured: /.test(layoutOf(nothing))
+        && [stretched, nothing].every((r) => r.verdictColour === "green"),
+      () => [stretched, nothing].map(layoutOf));
     check("layout check: a later save starts the page's layout over, a task that saved nothing leaves the measurement standing",
       () => layoutOf(savedAfter) !== "" && layoutOf(unsavedAfter) === "", () => [savedAfter, unsavedAfter].map(layoutOf));
-    const unopened = exercisedRep([pageTask("l-h", "main", "Browser checks: 0 — the user chose no browser\nLayout check: not checked — no browser"),
+    const unopened = exercisedRep([pageTask("l-h", "main", "Browser checks: 0 — the page did not open"),
       pageTask("l-j", "list", "Browser checks: 0 — the user chose no browser")], tmp("result-report-layout-unopened"));
-    check("layout check: a page nobody opened is listed as not checked too, and the list page, which holds no block of fields, is not",
-      () => /## Layout not checked \(1\)/.test(layoutOf(unopened)) && /the page was not opened after its last save$/m.test(layoutOf(unopened)), () => layoutOf(unopened));
+    check("layout check: a page nobody opened is listed as not checked, and the list page, which holds no block of fields, is not",
+      () => /## Layout not confirmed \(1\)/.test(layoutOf(unopened)) && /the page was not opened after its last save$/m.test(layoutOf(unopened)), () => layoutOf(unopened));
+    const declinedBase = tmp("result-report-layout-declined");
+    fs.writeFileSync(path.join(declinedBase, "worklog.md"), "# Worklog\n\nBrowser: none (user: \"no browser\")\n");
+    const declinedDir = path.join(declinedBase, "tasks");
+    fs.mkdirSync(declinedDir);
+    const declined = exercisedRep([pageTask("l-m", "main", MEASURED)], declinedDir);
+    check("layout check: under `Browser: none` the reason is the user's answer, not that nobody opened the page",
+      () => /\) — layout not checked: the user declined browser checks for this run$/m.test(layoutOf(declined)), () => layoutOf(declined));
     const fenced = exercisedRep([pageTask("l-i", "main", `${OPENED}\n> Layout check: measured — <its answer>`)], tmp("result-report-layout-quoted"));
     check("layout check: a quoted example of the line is prose, not a measurement", () => layoutOf(fenced) !== "", () => layoutOf(fenced));
   }
@@ -6054,7 +6067,7 @@ console.log("\n===== the migration result report — one artifact, computed from
     const wholeUnchecked = exercisedRep([wholeTask("Browser checks: 0 — read-back only")], tmp("result-report-whole-unchecked"));
     check("exercised: a whole-run build is one artifact in the browser verdict — one reported check marks the run exercised, none leaves the whole run as the one unexercised entry",
       () => wholeChecked.verdictColour === "green" && wholeChecked.counts.unexercised === 0
-        && (wholeChecked.markdown.split("## Layout not checked")[0].match(/^- \*\*.*\(`whole`\)/gm) || []).length === 1
+        && (wholeChecked.markdown.split("## Layout not confirmed")[0].match(/^- \*\*.*\(`whole`\)/gm) || []).length === 1
         && wholeUnchecked.verdictColour === "orange" && wholeUnchecked.counts.unexercised === 1
         && wholeUnchecked.unexercisedPages.length === 1,
       () => ({ checked: wholeChecked.verdictColour, unchecked: wholeUnchecked.unexercisedPages }));

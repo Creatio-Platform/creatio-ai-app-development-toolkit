@@ -65,7 +65,10 @@ export function runBlockSizingChecks({ check, verifyCtx, resolveVk, renderVerify
       && layoutRows(open).every((r) => r.pageKey !== "list"),
     () => ({ open: layoutRows(open), fixed: layoutRows(fixed) }));
   check("block heights: a page that was not read back or not built leaves the row unchecked, never ✅ and never open",
-    () => [{}, { main: false }].every((pages) => layoutRows(table(pages)).every((r) => r.outcome === "skip")),
+    () => [{}, { main: false }].every((pages) => {
+      const main = layoutRows(table(pages)).filter((r) => r.pageKey === "main");
+      return main.length === 1 && main[0].outcome === "skip" && main[0].kind === "info";
+    }),
     () => layoutRows(table({})));
   check("block heights: the plan of a child page on the grid template states the container and the exact row size",
     () => childPlan.includes("`CardContentWrapper`") && childPlan.includes(`"rows": "${CONTENT_ROWS}"`), () => childPlan.slice(0, 1500));
