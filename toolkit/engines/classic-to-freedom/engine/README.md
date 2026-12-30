@@ -715,7 +715,7 @@ The standard `Card action — Print` / `— Process` / `— RunProcess` rows clo
 is `crt.PrintablesRequest` / `crt.RunBusinessProcessRequest`, never on any `crt.Button`. A page that starts a process with
 a page of its own (`launchedProcesses`) also carries the `[process start]` rows of `process-return.mjs`, on its own page key: a
 `crt.HandleViewModelResumeRequest` handler that sends `crt.LoadDataRequest`, a database read of the values the Classic
-start code checks (`start-guards.mjs`), and the stand check `process.json` records as `processStartCheck`; the first two are
+start code checks (`start-guards.mjs`) on every way to the request (`start-paths.mjs`), and the stand check `process.json` records as `processStartCheck`; the first two are
 ⚠ when the code does not show them, the last one is ❌ when the record says the page stayed stale. A `[module-dep]` row is
 informational (`info`, ℹ noted). The ungated `List page →` identity row is dropped when the gated `List template →`
 row exists.

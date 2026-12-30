@@ -338,15 +338,15 @@ record (ask the user first: the process changes it), press the button, complete 
 without reloading, and press the button again. Record it in `<migration-folder>/process.json`:
 
 ```json
-"processStartCheck": [{ "page": "main", "process": "MbApproveContractProcess", "outcome": "completed",
-                        "pageData": "updated", "secondStart": "refused" }]
+"processStartCheck": [{ "page": "main", "process": "MbApproveContractProcess", "button": "StartApprovalButton",
+                        "outcome": "completed", "pageData": "updated", "secondStart": "refused" }]
 ```
 
-`page` is the page key (`main` when left out), `pageData` is `updated` or `stale`, `secondStart` is `refused`, `started`, or
+`page` is the page key (`main` when left out), `button` the name of the page element you pressed, `pageData` is `updated` or `stale`, `secondStart` is `refused`, `started`, or
 `not applicable` when completing the process does not change what Classic checks.
 
 | Row | ✅ when |
 | --- | --- |
-| `[process start] the page reads its data again …` | a `crt.HandleViewModelResumeRequest` handler sends `crt.LoadDataRequest`, itself or through the page's modules, and the start saves the record or the handler looks at `HasUnsavedData` |
-| `[process start] the start reads … from the database …` | the code that starts the process asks the database for every value Classic checks: each one is named in the `attributes` of the load (or in the query), as a string or a constant of a client module |
-| `[process start] stand check …` | the record says completed, `updated`, and `refused` when Classic checks a value; `stale` or `started` is ❌ |
+| `[process start] the page reads its data again …` | a `crt.HandleViewModelResumeRequest` handler sends `crt.LoadDataRequest`, itself or through the page's modules, and the start saves the record or the handler reads `HasUnsavedData` (setting it does not count) |
+| `[process start] the start reads … from the database …` | on every way to the request the code first waits for a database read that names each value Classic checks in the `attributes` of the load (or in the query), as a string or a constant of a client module; a read after the request, in one branch only, or not awaited does not count |
+| `[process start] stand check …` | the record names the button, says completed, `updated`, and `refused` when Classic checks a value; `stale` or `started` is ❌ |

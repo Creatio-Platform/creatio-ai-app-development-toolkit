@@ -6,7 +6,7 @@
 // it follows a condition into the methods and local variables it uses, and a launch back to the methods that call the
 // launching one, across the page's schema layers. A read of the syntax tree: nothing is evaluated.
 
-import { childNodesOf, isFnNode } from "../../_page-quality/engine/ast.mjs";
+import { childNodesOf, isFnNode, staticPropKey } from "../../_page-quality/engine/ast.mjs";
 import { processLaunchAt } from "./engine.mjs";
 
 const memberName = (n) => (n?.type === "MemberExpression" && !n.computed ? n.property.name : null);
@@ -52,6 +52,31 @@ function guardedStatements(statements, tests) {
     return entry;
   });
 }
+// The steps of `Terrasoft.chain(step, step, …, scope)`, each with the conditions on which the earlier ones went on to it:
+// those on the way to each use of a step's own `next`. A step the page names (`this.mbCheck`) counts as a call of it.
+function chainSteps(steps, tests) {
+  let before = tests;
+  return steps.map((step) => {
+    const entry = [step, before];
+    before = [...before, ...(isFnNode(step) ? continueTests(step) : [{ type: "CallExpression", callee: step, arguments: [] }])];
+    return entry;
+  });
+}
+function continueTests(step) {
+  const next = step.params[0]?.name;
+  return next ? guardedNodes(step.body).filter(([n]) => n.type === "Identifier" && n.name === next).flatMap(([, tests]) => tests) : [];
+}
+// Every node under `root` with the conditions that decide whether it runs.
+function guardedNodes(root) {
+  const out = [];
+  const stack = [[root, []]];
+  while (stack.length) {
+    const entry = stack.pop();
+    out.push(entry);
+    stack.push(...guardedChildren(...entry));
+  }
+  return out;
+}
 // Each child of `node` with the conditions that decide whether it runs: the test of the branch it is in, and those of
 // every earlier exit of its block.
 function guardedChildren(node, tests) {
@@ -65,28 +90,41 @@ function guardedChildren(node, tests) {
     return [...testsOf(node).map((t) => [t, tests]), ...node.cases.flatMap((c) => guardedStatements(c.consequent, inner))];
   }
   if (node.type === "BlockStatement") return guardedStatements(node.body, tests);
+  if (calledMember(node) === "chain") return [[node.callee, tests], ...chainSteps(node.arguments, tests)];
   return childNodesOf(node).map((c) => [c, tests]);
+}
+// The method a launch is reported under (engine.mjs `processLaunchCalls`): the nearest property that holds a function.
+function siteName(at, functions, method) {
+  const around = functions.filter((p) => p.value.start <= at && at < p.value.end).sort((a, b) => b.start - a.start);
+  return staticPropKey(around[0] || {}) ?? method;
 }
 // What one body of `method` does that matters here: the processes it launches and the page methods it uses
 // (`this.name`, and its own method in the layer below through `callParent`), each with the conditions on the way to it.
 function readBody(method, fn, methods) {
   const launches = [];
   const uses = [];
-  const stack = [[fn.body, []]];
-  while (stack.length) {
-    const [node, tests] = stack.pop();
+  for (const [node, tests] of guardedNodes(fn.body)) {
     const launch = processLaunchAt(node);
-    if (launch) launches.push({ launch, tests });
+    if (launch) launches.push({ launch, tests, at: node.start });
     const used = calledMember(node) === "callParent" ? method : memberName(node);
     if (methods.has(used)) uses.push({ used, tests });
-    stack.push(...guardedChildren(node, tests));
   }
-  return { method, fn, launches, uses };
+  const functions = nodesOf(fn).filter((n) => n.type === "Property" && isFnNode(n.value));
+  return { method, fn, uses, launches: launches.map((l) => ({ ...l, site: `method ${siteName(l.at, functions, method)}` })) };
 }
 
 // ---- the values a condition reads -------------------------------------------------------------------------------
 
-const localsOf = (fn) => new Map(nodesOf(fn).filter((n) => n.type === "VariableDeclarator" && n.id.type === "Identifier" && n.init).map((n) => [n.id.name, n.init]));
+// The local variables of a function: name → each value it is given, with the conditions it is given on and its place.
+function localsOf(fn) {
+  const out = new Map();
+  for (const [node, tests] of guardedNodes(fn.body)) {
+    const [target, value] = node.type === "VariableDeclarator" ? [node.id, node.init] : [node.left, node.right];
+    if ((node.type !== "VariableDeclarator" && node.type !== "AssignmentExpression") || target.type !== "Identifier" || !value) continue;
+    out.set(target.name, [...(out.get(target.name) || []), { nodes: [value, ...tests], at: node.start }]);
+  }
+  return out;
+}
 const ATTRIBUTE_READERS = new Set(["get", "getLookupValue", "getLookupDisplayValue"]);
 // The attribute a node reads: `this.get("X")`, `this.getLookupValue("X")` or `this.$X`; null for anything else. A dotted
 // name is a resource path.
@@ -112,8 +150,8 @@ function attributesRead(tests, fn, methods) {
     if (name) out.add(name);
     const called = (methods.get(calledMember(node)) || []).filter((f) => !seen.has(f.body));
     stack.push(...called.map((f) => ({ node: f.body, locals: localsOf(f) })));
-    const local = node.type === "Identifier" ? locals.get(node.name) : null;
-    if (local) stack.push({ node: local, locals });
+    const given = node.type === "Identifier" ? locals.get(node.name) || [] : [];
+    stack.push(...given.filter((g) => g.at < node.start).flatMap((g) => g.nodes).map((n) => ({ node: n, locals })));
     stack.push(...childNodesOf(node).map((c) => ({ node: c, locals })));
   }
   return out;
@@ -142,16 +180,18 @@ function callerAttributes(launching, read, methods) {
 
 // The record's identifier says which record the process gets, not whether it may start.
 const isGuard = (attribute) => attribute !== "Id";
-// Every launch of a page with the attributes checked before it: `[{ names, runtime, attributes }]`. `methods` is the
+// Every launch of a page with the attributes checked before it: `[{ names, runtime, site, attributes }]`, in the order of
+// the source, a lower schema layer first; `site` is the method the launch is reported under. `methods` is the
 // page's code (process-completion.mjs `pageCodeOf`): each method's bodies, the effective one first.
 export function startGuardsOf(pageMethods) {
   const methods = new Map([...pageMethods].map(([name, bodies]) => [name, runningBodies(bodies.filter(isFnNode))]));
   const read = [...methods].flatMap(([method, bodies]) => bodies.map((fn) => readBody(method, fn, methods)));
+  const layerOf = ({ method, fn }) => methods.get(method).indexOf(fn);
   return read.filter((r) => r.launches.length).flatMap((body) => {
     const before = callerAttributes(body, read, methods);
-    return body.launches.map(({ launch, tests }) => ({ ...launch,
-      attributes: [...new Set([...before, ...attributesRead(tests, body.fn, methods)])].filter(isGuard).sort((a, b) => a.localeCompare(b, "en")) }));
-  }).filter((g) => g.attributes.length);
+    return body.launches.map(({ launch, tests, site, at }) => ({ order: [-layerOf(body), at], guard: { ...launch, site,
+      attributes: [...new Set([...before, ...attributesRead(tests, body.fn, methods)])].filter(isGuard).sort((a, b) => a.localeCompare(b, "en")) } }));
+  }).sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1]).map((g) => g.guard);
 }
 // The guards reduced to columns of the record: any other attribute is page state, which the database does not hold.
 // `columns` lists them; when it is empty nothing tells the two apart, and `whenUnknown` is the answer.

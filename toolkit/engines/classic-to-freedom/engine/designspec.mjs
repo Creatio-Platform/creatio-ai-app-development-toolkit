@@ -4918,6 +4918,7 @@ function reachedSources(bodies, ctx) {
 // The elements of the built view config whose click sends `request`, each with its `clicked` configuration as JSON.
 const firingElements = (ctx, request) => configView(ctx).components.filter(({ node }) => !isRemove(node) && listedRequests(node).includes(request))
   .map(({ name, node }) => ({ name, clicked: JSON.stringify(node.clicked ?? node.values?.clicked) }));
+const hasElement = (ctx, name) => configView(ctx).components.some((c) => c.name === name && !isRemove(c.node));
 // A request fired one step removed: a built element fires a custom page request, and that request's handler sends the
 // platform request — itself, or through a module the page imports in its `define()` deps, followed through the
 // modules THAT module imports, whose sources the payload carries (`--built.modules`). Only the module functions the
@@ -6765,7 +6766,7 @@ const VK_BY_TYPE = new Map([["detailfilter", (vk, ctx) => resolveQuickFilterVk(v
   ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["inheritedcondition", resolveInheritedConditionVk], ["quality", resolveQualityVk], ["servercode", resolveServerCodeVk],
   ["unrouted", resolveUnroutedVk], ["premise", resolvePremiseVk], ["adjustment", resolveAdjustmentVk],
   ...[...PROCESS_VK_RESOLVERS, ...LAUNCHED_VK_RESOLVERS, ...OPEN_EDIT_VK_RESOLVERS].map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc, opRequest, sendsRequestList, pageCode })]),
-  ...PROCESS_RETURN_VK_RESOLVERS.map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc, reEsc, typeSent, handlerEntries, reachedSources, firingElements, unfiledModuleText })])]);
+  ...PROCESS_RETURN_VK_RESOLVERS.map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc, reEsc, typeSent, handlerEntries, reachedSources, firingElements, hasElement, unfiledModuleText })])]);
 export function resolveVk(vk, ctx) {
   if (!vk) return ["☐ confirm on-stand", "not derivable from get-page — confirm (render / on-stand query)", "skip"];
   if (VK_LIST.has(vk.type)) return vk.type === "listcolumns" ? resolveListColumnsVk(vk, ctx) : resolveQuickFilterVk(vk, ctx, "list");

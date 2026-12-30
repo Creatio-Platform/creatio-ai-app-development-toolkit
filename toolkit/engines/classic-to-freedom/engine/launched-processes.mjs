@@ -123,27 +123,38 @@ function runtimeSiteIds({ from, launch, names, runtime }) {
 // `userTasks` opens none.
 const opensPage = (p) => !p?.userTasks || p.userTasks.length > 0;
 const attributesOf = (guards) => [...new Set(guards.flatMap((g) => g.attributes))];
+// The guards of each runtime launch site of one page, in the order of `runtimeSiteIds`. Sites of the same method are
+// paired from the last one back: the guards also cover the base schema, which `runtime` leaves out and which comes first.
+function guardsBySite({ runtime, guards }, sites) {
+  const atRuntime = guards.filter((g) => g.runtime);
+  if (runtime.length <= 1) return sites.map(() => atRuntime);
+  return runtime.map((site, i) => {
+    const later = runtime.slice(i + 1).filter((s) => s === site).length;
+    return atRuntime.filter((g) => g.site === site).slice(0, later ? -later : undefined).slice(-1);
+  });
+}
 // The processes of one page that open a page of their own, each with the values the code checks before the start
 // (start-guards.mjs): `[{ name, attributes }]`. `name` is null for a runtime start no recorded process accounts for.
 function returningProcesses(fact, byName, run) {
   const { names, guards } = fact;
-  const named = names.filter((name) => opensPage(byName.get(name)))
-    .map((name) => ({ name, attributes: attributesOf(guards.filter((g) => g.names.includes(name))) }));
   const sites = runtimeSiteIds(fact);
-  if (!sites.length) return named;
+  const siteGuards = guardsBySite(fact, sites);
   const bySite = sites.map((from) => processesStartedAt(from, run));
-  const recorded = [...new Set(bySite.flat())];
-  const attributes = attributesOf(guards.filter((g) => g.runtime));
-  const atRuntime = recorded.filter((p) => opensPage(p) && !names.includes(p.name)).map((p) => ({ name: p.name, attributes }));
-  return [...named, ...atRuntime, ...(bySite.every((found) => found.length) ? [] : [{ name: null, attributes }])];
+  const guardsWhere = (test) => siteGuards.filter((_g, i) => test(bySite[i])).flat();
+  const started = [...new Set([...names, ...bySite.flat().map((p) => p.name)])].filter((name) => opensPage(byName.get(name)))
+    .map((name) => ({ name, attributes: attributesOf([...guards.filter((g) => g.names.includes(name)), ...guardsWhere((found) => found.some((p) => p.name === name))]) }));
+  const unnamed = bySite.every((found) => found.length) ? [] : [{ name: null, attributes: attributesOf(guardsWhere((found) => !found.length)) }];
+  return [...started, ...unnamed];
 }
+// A child page two lists open is folded once per list and reports the same starts each time.
+const distinctPages = (sources) => [...new Map(sources.map((s) => [JSON.stringify(s), s])).values()];
 // The started processes, their user-task pages and the plan's open questions — or null when the code starts none.
 // `sources`: `[{ from, launch, names, runtime, guards }]`, one per page the run covers (the page, its section, its
 // folded sub-pages); `guards` holds the values checked before a start (start-guards.mjs); `runtime` lists the page's launch calls that name no process, one site each (`method <name>`). A page
 // starts a process named at runtime when one of its calls does, or when it launches and names none: a named start on
 // the same page never hides it, and each runtime site is its own open item.
 export function launchedProcessesInfo({ sources, manifest }) {
-  const facts = sources.map((s) => ({ from: s.from, launch: !!s.launch, names: s.names || [], runtime: Array.isArray(s.runtime) ? s.runtime : [], guards: s.guards || [] }));
+  const facts = distinctPages(sources).map((s) => ({ from: s.from, launch: !!s.launch, names: s.names || [], runtime: Array.isArray(s.runtime) ? s.runtime : [], guards: s.guards || [] }));
   const launched = launchedOf(facts);
   const unnamedFrom = facts.flatMap(runtimeSiteIds);
   if (!launched.size && !unnamedFrom.length) return null;
