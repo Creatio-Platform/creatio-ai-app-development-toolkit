@@ -1113,13 +1113,17 @@ function dependencyOf(ref, ownership, seen = new Set()) {
   return ownership.deps.includes(root) && !Object.hasOwn(PLATFORM_DEP_KIND, root) ? root : null;
 }
 
+// What a body that is ONE `return` statement returns; null for a body of any other shape.
+function soleReturnArgument(fn) {
+  const body = fn.body?.type === "BlockStatement" ? fn.body.body : null;
+  return body?.length === 1 && body[0].type === "ReturnStatement" ? body[0].argument : null;
+}
 // A body that is ONE `return { Key: <string> }` statement — the shape of a Classic hook that hands a lookup table to
 // the platform (`onGetPageTips` returns a tip per connection column). Each value is a page string
 // (`this.get("Resources.Strings.X")` → `{ resource: "X" }`) or a literal (`{ literal }`). Null when the body has any
 // other shape or a value is neither: a partial map would read as the whole one.
 function returnedStringMap(fn) {
-  const body = fn.body?.type === "BlockStatement" ? fn.body.body : null;
-  const ret = body?.length === 1 && body[0].type === "ReturnStatement" ? body[0].argument : null;
+  const ret = soleReturnArgument(fn);
   if (ret?.type !== "ObjectExpression") return null;
   const out = {};
   for (const p of ret.properties) {
@@ -1139,8 +1143,8 @@ function stringValueOf(node) {
 
 // Whether the body is exactly `return false;`: a switch the page turned off for good, whatever the record holds.
 function returnsFalseOnly(fn) {
-  const body = fn.body?.type === "BlockStatement" ? fn.body.body : null;
-  return body?.length === 1 && body[0].type === "ReturnStatement" && body[0].argument?.type === "Literal" && body[0].argument.value === false;
+  const ret = soleReturnArgument(fn);
+  return ret?.type === "Literal" && ret.value === false;
 }
 
 function ownMethodFact(name, fn) {

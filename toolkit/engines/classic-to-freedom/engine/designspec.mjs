@@ -3883,20 +3883,22 @@ export function pageTree(result) {
   const root = { pageKey: "main", label: `${result?.entity || "?"} form page`, node: result };
   return [root, ...subPageNodes(result || {}).map((n) => ({ pageKey: n.pageKey, label: n.schema || n.entity || n.pageKey, node: n }))];
 }
+// The pages carrying a non-empty per-page list the mapper found: the root form page keeps it on its ChangeSet, a
+// sub-page on its node (`carryPageFacts` in migrate.mjs). `{ pageKey, label, found }`.
+const pagesWithFact = (result, field) => pageTree(result).map(({ pageKey, label, node }) => ({ pageKey, label,
+  found: (node === result ? result?.changeSet : node)?.[field] || [] })).filter((p) => p.found.length);
 // THE PAGES THAT WRITE DATA WHEN THEY OPEN, over the whole page tree: the root form page (`main`) and
 // every sub-page node, each with the writes `writesOnOpen` in mapper.mjs found from its open hooks. One walk, so the
 // plan, the task files and the result report name the same pages. `{ pageKey, label, writes }`, empty for none.
 const dataWritingMemo = new WeakMap();   // one walk per result: every task file of a run asks for the same list
 export function dataWritingPages(result) {
   if (result && dataWritingMemo.has(result)) return dataWritingMemo.get(result);
-  const pages = pageTree(result).map(({ pageKey, label, node }) => ({ pageKey, label,
-    writes: (node === result ? result?.changeSet?.writesOnOpen : node.writesOnOpen) || [] })).filter((p) => p.writes.length);
+  const pages = pagesWithFact(result, "writesOnOpen").map(({ pageKey, label, found }) => ({ pageKey, label, writes: found }));
   if (result && typeof result === "object") dataWritingMemo.set(result, pages);
   return pages;
 }
 // THE CLASSIC BASE TABS THE RUN LEAVES BEHIND, over the whole page tree: `{ pageKey, tabs }`, empty for none.
-export const pagesWithBaseTabsLeft = (result) => pageTree(result).map(({ pageKey, node }) => ({ pageKey,
-  tabs: (node === result ? result?.changeSet?.baseTabsNotMigrated : node.baseTabsNotMigrated) || [] })).filter((p) => p.tabs.length);
+export const pagesWithBaseTabsLeft = (result) => pagesWithFact(result, "baseTabsNotMigrated").map(({ pageKey, found }) => ({ pageKey, tabs: found }));
 // One write as a plan reads it: when it runs, the call chain from the open hook, and what it writes.
 export function dataWriteText(w) {
   const what = w.writes.map((x) => (x.target ? `\`${esc(x.target)}\` (\`${esc(x.call)}\`)` : `\`${esc(x.call)}\``)).join(", ");

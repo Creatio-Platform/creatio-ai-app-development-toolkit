@@ -3217,43 +3217,36 @@ function mapWidgets(eff, opts = {}) {
   // classic page places the ESN feed by reconfiguring the base `ESNTab`, so ESNTab is classic-contributed while
   // its structural ancestors (Tabs/CardContentContainer) stay pure seed — the walk stops at the real evidence.
   const classicContributed = (it) => !!it && (!it.templateOwned || it.schemaTouched);
-  const classicEvidence = (name) => {
+  const selfOrAncestor = (name, holds) => {
     let cur = byName.get(name), guard = 0;
     while (cur && guard++ < 32) {
-      if (classicContributed(cur)) return true;           // self or an ancestor was placed/reconfigured by a page layer
+      if (holds(cur)) return true;
       cur = cur.parent ? byName.get(cur.parent) : null;
     }
     return false;
   };
+  const classicEvidence = (name) => selfOrAncestor(name, classicContributed);
   // Whether the page switched the element off: it or an ancestor carries `visible: false`, or the method the base page
   // asks about it returns false. A removed element is not in `eff.items` at all.
-  const hiddenInClassic = (name, shownBy) => {
-    if (shownBy && (eff.methods || []).some((m) => m.name === shownBy && m.facts?.returnsFalse)) return true;
-    for (let cur = byName.get(name), guard = 0; cur && guard < 32; cur = byName.get(cur.parent), guard++) {
-      if (cur.visible === false) return true;
-    }
+  const hiddenInClassic = (name, shownBy) => selfOrAncestor(name, (i) => i.visible === false)
+    || (!!shownBy && (eff.methods || []).some((m) => m.name === shownBy && m.facts?.returnsFalse));
+  // Whether to emit a widget outside the DCM signal; an inherited one that depends on the stand is named instead.
+  const emitsOnPage = (w, classic, classicEvident) => {
+    if ((w.shownByDefault || w.shownWhen) && hiddenInClassic(classic, w.shownBy)) return false;
+    if (classicEvident || w.shownByDefault) return true;
+    if (w.shownWhen && byName.has(classic)) baseTabsNotMigrated.push({ widget: w.widget, shownWhen: w.shownWhen });
     return false;
   };
-  // A widget the page only inherits, by what its row says about the base page: "emit" it, "name" it as not migrated,
-  // or "drop" it as chrome.
-  const inheritedFate = (w, classic) => {
-    if (w.shownByDefault) return "emit";
-    return w.shownWhen && byName.has(classic) ? "name" : "drop";
-  };
   // `base` = the widget's source is base-template chrome (templateOwned / fromTemplate); `evident` = a classic
-  // layer contributed it (self/ancestor). A base widget with no classic evidence is inherited chrome → skip.
+  // layer contributed it (self/ancestor). A base widget with no classic evidence is inherited chrome → skip,
+  // unless its row says the base page shows it.
   // Emit ONE widget def (gate on evidence, dedup, split chrome vs real, build the decision). Own fn for Sonar CC 15.
   const emitOneWidget = (w, classic, base, classicEvident) => {
     if (seenWidget.has(w.widget)) return;
     // GATE: a base-chrome widget emits only with real evidence it belongs to THIS page. DCM never lives in the
     // page body on a case-driven page, so it also accepts the resolved on-stand signal.
     if (w.signal === "dcm") { if (!dcmPresent && !classicEvident) return; }
-    else {
-      if ((w.shownByDefault || w.shownWhen) && hiddenInClassic(classic, w.shownBy)) return;
-      const fate = classicEvident ? "emit" : inheritedFate(w, classic);
-      if (fate === "name") baseTabsNotMigrated.push({ widget: w.widget, shownWhen: w.shownWhen });
-      if (fate !== "emit") return;
-    }
+    else if (!emitsOnPage(w, classic, classicEvident)) return;
     seenWidget.add(w.widget);
     // `chrome` widgets (e.g. the always-present-but-empty Recommendations container) are inherited scaffolding — hide.
     if (w.chrome) { chromeWidgets.push({ widget: w.widget, classic, note: w.note || null }); return; }
