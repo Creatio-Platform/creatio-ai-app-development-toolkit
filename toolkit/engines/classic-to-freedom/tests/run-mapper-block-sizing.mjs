@@ -51,6 +51,10 @@ export function runBlockSizingChecks({ check, verifyCtx, resolveVk, renderVerify
       && found({ rows: "1fr", items: [{ name: "Chart", type: "crt.ChartWidget", layoutConfig: { row: 1 } }, block("B", { row: 2 })] }).length === 0,
     () => found({ rows: "1fr", items: [block("Side", { row: 1, rowSpan: 2 }), block("End", { row: 1, rowSpan: -1 }), block("B", { row: 2 })] }));
 
+  check("block heights: a field under another array of the block than `items` counts, a list's `columns` do not",
+    () => found({ rows: "1fr", items: [{ name: "Card", type: "crt.FlexContainer", layoutConfig: { row: 1 }, tools: [{ name: "F", type: "crt.Input" }] }, block("B", { row: 2 })] })[0] === "Card"
+      && found({ rows: "1fr", items: [{ name: "List", type: "crt.DataGrid", layoutConfig: { row: 1 }, columns: [{ name: "F", type: "crt.Input" }] }, block("B", { row: 2 })] }).length === 0);
+
   const table = (pages) => renderVerify(result, opts, { pages });
   const layoutRows = (v) => v.rows.filter((r) => r.vkType === "blockheight");
   const open = table({ main: { viewConfig: DN } });

@@ -5982,11 +5982,10 @@ console.log("\n===== the migration result report — one artifact, computed from
     const unsavedAfter = exercisedRep([pageTask("l-f", "main", MEASURED), pageTask("l-g", "main", "Browser checks: 0 — read only\nPage saved: no")], tmp("result-report-layout-unsaved-after"));
     check("layout check: a later save starts the page's layout over, a task that saved nothing leaves the measurement standing",
       () => layoutOf(savedAfter) !== "" && layoutOf(unsavedAfter) === "", () => [savedAfter, unsavedAfter].map(layoutOf));
-    const declinedDir = tmp("result-report-layout-declined");
-    fs.writeFileSync(path.join(declinedDir, "..", "worklog.md"), "");
-    const unopened = exercisedRep([pageTask("l-h", "main", "Browser checks: 0 — the user chose no browser\nLayout check: not checked — no browser")], declinedDir);
-    check("layout check: a page nobody opened is listed as not checked too",
-      () => /the page was not opened after its last save$/m.test(layoutOf(unopened)), () => layoutOf(unopened));
+    const unopened = exercisedRep([pageTask("l-h", "main", "Browser checks: 0 — the user chose no browser\nLayout check: not checked — no browser"),
+      pageTask("l-j", "list", "Browser checks: 0 — the user chose no browser")], tmp("result-report-layout-unopened"));
+    check("layout check: a page nobody opened is listed as not checked too, and the list page, which holds no block of fields, is not",
+      () => /## Layout not checked \(1\)/.test(layoutOf(unopened)) && /the page was not opened after its last save$/m.test(layoutOf(unopened)), () => layoutOf(unopened));
     const fenced = exercisedRep([pageTask("l-i", "main", `${OPENED}\n> Layout check: measured — <its answer>`)], tmp("result-report-layout-quoted"));
     check("layout check: a quoted example of the line is prose, not a measurement", () => layoutOf(fenced) !== "", () => layoutOf(fenced));
   }

@@ -35,7 +35,7 @@ import { DIRECTIVE_FILED, DIRECTIVE_JUDGED, DIRECTIVE_REQUIRES, RUN_SCOPE, direc
 import { isFiledGateRow } from "./split.mjs";
 import { PROCESS_KIND, PROCESS_VK_RESOLVERS, processPagePlanLines, processPageRows, recordColumnOf } from "./process-page.mjs";
 import { previewPagePlanLines, previewPageRows } from "./preview-page.mjs";
-import { BLOCK_ROWS_RULE, CONTENT_ROWS, stretchedBlocks } from "./block-sizing.mjs";
+import { BLOCK_ROWS_RULE, CONTENT_ROWS, holdsBlocks, stretchedBlocks } from "./block-sizing.mjs";
 import { OPEN_EDIT_VK_RESOLVERS, declinesObject, openEditPagePlanLines, openEditPageRows, openEditSaveRows, openEditOtherTypeRows, openEditTypeRows, opensSharedDefault } from "./open-edit-page.mjs";
 import { LAUNCHED_VK_RESOLVERS, launchedProcessNames, launchedProcessesPlanLines, launchedProcessesRows } from "./launched-processes.mjs";
 import { IDENT, calledIn, codeOnly, reEsc } from "../../_page-quality/engine/sourcetext.mjs";
@@ -6480,20 +6480,20 @@ export function resolveCardNativeVk(vk, ctx) {
   if (!missing.length) return ["✅ Done", `${all.length} native card control(s) present by element name`, "ok"];
   return ["⚠ verify", `${all.length - missing.length}/${all.length} native card controls found by element name — missing: ${missing.map(esc).join(", ")}`, "unverified"];
 }
+// The pages the table shows, each once; `run` is the run itself, not a page.
+const builtPageKeys = (groups) => [...new Set(groups.map((g) => g.pageKey).filter((k) => k && k !== "run"))];
 // THE CODE QUALITY GROUPS are verify-only: one per page the table already shows, appended when the built pages are
 // checked. They measure how the plan's rows were written and add no row of their own to build, so they stay out of
 // `checklistGroups` — the plan, the task cut, a split's coverage and every task's digest never see them. An open one
 // still becomes a repair task, because those are cut from the verify rows.
 function codeQualityGroups(planGroups, opts, root) {
-  const pageKeys = [...new Set(planGroups.map((g) => g.pageKey).filter((k) => k && k !== "run"))];
-  return pageKeys.map((k) => pageGroup(k, "Code quality", codeQualityRows(opts, k, root), opts));
+  return builtPageKeys(planGroups).map((k) => pageGroup(k, "Code quality", codeQualityRows(opts, k, root), opts));
 }
 // THE PAGE LAYOUT GROUPS, verify-only like the code-quality ones: one row per page, on whether its blocks of fields
 // are as high as their fields. A list page holds no block of fields.
 function pageLayoutGroups(planGroups, opts) {
-  const pageKeys = [...new Set(planGroups.map((g) => g.pageKey).filter((k) => k && k !== "run" && k !== "list"))];
   const rows = [{ deliverableId: "layout:block-height", label: "[layout] block-height — each block of fields is as high as its fields", vk: { type: "blockheight" } }];
-  return pageKeys.map((k) => pageGroup(k, "Page layout", rows, opts));
+  return builtPageKeys(planGroups).filter(holdsBlocks).map((k) => pageGroup(k, "Page layout", rows, opts));
 }
 export function resolveBlockHeightVk(vk, ctx) {
   const viewConfig = entryObject(ctx.page)?.viewConfig;
@@ -7201,14 +7201,14 @@ function withTextCheck(verdict, vk, ctx) {
   return verdict;
 }
 // The row types that lint what the run built: a finding that does not block is a note, not a check to make by hand.
-const CODE_LINT_TYPES = new Set(["quality", "servercode", "blockheight"]);
+const BUILT_LINT_TYPES = new Set(["quality", "servercode", "blockheight"]);
 function rowKindOf(r, outcome, mark) {
   if (r.na) return "na";
   if (r.info) return "info";
   if (mark === ACCEPTED_IMPORT_MARK) return "confirm";
   // A Code quality row that does not block is a note about the page's code, never a plan item to confirm by hand —
   // except a rule with a manual check whose findings it lists (`manualCheckCell`).
-  if (outcome === "skip" && CODE_LINT_TYPES.has(r.vk?.type)) {
+  if (outcome === "skip" && BUILT_LINT_TYPES.has(r.vk?.type)) {
     return r.vk.manualCheck && mark === `☐ confirm ${r.vk.manualCheck.when}` ? "confirm" : "info";
   }
   if (outcome === "skip") return "confirm";

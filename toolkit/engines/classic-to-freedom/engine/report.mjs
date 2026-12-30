@@ -28,6 +28,7 @@
 import path from "node:path";
 import { readTextIfPresent } from "./fsatomic.mjs";
 import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection, isFiledModule, ACCEPTED_IMPORT_MARK } from "./designspec.mjs";
+import { holdsBlocks } from "./block-sizing.mjs";
 import { classicStepsSection, designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
 import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES, isPageOnlyAddOn } from "./stand-changes.mjs";
 import { readDecisionLog, parseDecisionLog, orchestratorDecisions, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds, approvedOmissions, featureKey } from "./directives.mjs";
@@ -81,10 +82,12 @@ function lastNotesLine(notes, re) {
   }
   return found;
 }
+// What a marker line says after its marker, without the dash that separates them.
+const tailOf = ({ line, m }) => line.slice(m[0].length).trim().replace(/^[—–-]+/, "").trim();
 function browserChecksLine(notes) {
   const found = lastNotesLine(notes, BROWSER_CHECKS);
   if (!found) return null;
-  return { n: Number(found.m[1]), text: found.line.slice(found.m[0].length).trim().replace(/^[—–-]+/, "").trim() };
+  return { n: Number(found.m[1]), text: tailOf(found) };
 }
 // `Layout check: measured — <what the script answered>` or `Layout check: not checked — <why>`, the line a page-writing
 // task writes beside its count: whether the heights of the page's blocks were measured on the running page. Read like
@@ -93,7 +96,7 @@ const LAYOUT_CHECK = /^[\s*-]*Layout check[\s:*]*(measured|not checked)\b[\s*]*/
 export function layoutCheckOf(notes) {
   const found = lastNotesLine(notes, LAYOUT_CHECK);
   if (!found) return null;
-  return { measured: found.m[1].toLowerCase() === "measured", text: found.line.slice(found.m[0].length).trim().replace(/^[—–-]+/, "").trim() };
+  return { measured: found.m[1].toLowerCase() === "measured", text: tailOf(found) };
 }
 export const browserChecksOf = (notes) => browserChecksLine(notes)?.n ?? null;
 // Whether the task saved its page's body. Only an explicit `Page saved: no` says it did not: a task that does not
@@ -127,19 +130,19 @@ function browserExercise(tasks, declined = false) {
     // page's first task always speaks for it, saved or not, so its evidence is never empty.
     const firstTask = !page.evidence;
     const addsCheck = n > 0 && !page.exercised;
-    if (savedPage(t.notes) || firstTask || addsCheck) {
+    const startsOver = savedPage(t.notes) || firstTask;
+    if (startsOver || addsCheck) {
       page.exercised = n > 0 && !declined;
       page.evidence = { task: t, n, text: line?.text || "", reported: !!line };
     }
     // A save starts the layout over too: a height measured before it is not the page's height now.
-    if (savedPage(t.notes) || firstTask) page.layout = null;
-    page.layout = layoutCheckOf(t.notes) || page.layout;
+    page.layout = layoutCheckOf(t.notes) || (startsOver ? null : page.layout);
     page.tasks.push(t);
     pages.set(t.writesTo, page);
   }
   const all = [...pages.values()];
   return { exercised: all.filter((p) => p.exercised), unexercised: all.filter((p) => !p.exercised), capBreaches,
-    layoutUnchecked: all.filter((p) => !p.exercised || !p.layout?.measured) };
+    layoutUnchecked: all.filter((p) => holdsBlocks(p.pageKey) && (!p.exercised || !p.layout?.measured)) };
 }
 // BUILT, NOT EXERCISED on stderr, so a caller reading stderr alone learns which pages still need a person; "" for
 // any other verdict. It is a note, not an exit-2 leg: every task closed and every built row checks out, so the exit

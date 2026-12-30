@@ -14,6 +14,9 @@ const AREA_TEMPLATE_CONTENT = "CardContentWrapper";
 export const BLOCK_ROWS_RULE = `merge \`${AREA_TEMPLATE_CONTENT}\` with \`"rows": "${CONTENT_ROWS}"\``
   + " as soon as it holds blocks in more than one row: the template's `1fr` (and `auto`) stretches every block to an equal part of the window";
 
+// Whether a page can hold blocks of fields: every page but the list.
+export const holdsBlocks = (pageKey) => pageKey !== "list";
+
 const GRID = "crt.GridContainer";
 const isNode = (n) => !!n && typeof n === "object";
 const childrenOf = (n) => (Array.isArray(n.items) ? n.items.filter(isNode) : []);
@@ -36,8 +39,10 @@ function rowsOf(child) {
   if (!Number.isInteger(row)) return null;
   return { first: row, last: rowSpan === -1 ? Infinity : row + rowSpan - 1 };
 }
+// Components sit under any array of a node (`items`, `tools`, `actions`), except `columns`, which is a list's data.
 function holdsField(node, isField) {
-  return isField(node) || childrenOf(node).some((c) => holdsField(c, isField));
+  return isField(node) || Object.entries(node).some(([key, v]) => key !== "columns" && Array.isArray(v)
+    && v.filter(isNode).some((c) => holdsField(c, isField)));
 }
 // The stretched blocks of one grid. The last row is left out: a page may give its list or tabs the rest of the window.
 function stretchedIn(grid, isField) {
