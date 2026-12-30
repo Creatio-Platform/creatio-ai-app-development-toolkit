@@ -335,8 +335,9 @@ context. The properties that decide its behaviour are stated in full in `tasks.m
   `--next` and `--handoff` withhold those tasks through the same predicate (`browser`).
 - **A tab the page only inherits from the Classic base page is accounted for.** The Feed (`shownByDefault` in
   `mapping-table.mjs`) is on every record page that does not hide it, so `mapWidgets` emits it and the checklist gates
-  it as `feature:Feed`. The Timeline (`shownWhen`) depends on a record on the stand, so it goes to
-  `changeSet.baseTabsNotMigrated`, and the plan and the result report name it as not migrated.
+  it as `feature:Feed`. Only that row asks for the component: the Header layout row names the Feed and does not check it,
+  so a decision not to build the Feed leaves nothing open. The Timeline (`shownWhen`) depends on a record on the
+  stand, so it goes to `changeSet.baseTabsNotMigrated`, and the plan and the result report name it as not migrated.
 - **A page that writes data when it opens is named, not guessed at.** `engine.mjs` records each data-writing call
   of a method body (`dataWrites`: `postSysSettingsValue`, an insert / update / delete query, `getIncrement*`) and
   `writesOnOpen` in `mapper.mjs` follows `this.<method>` calls from the open hooks (`init`, `onEntityInitialized`,

@@ -3227,13 +3227,14 @@ function mapWidgets(eff, opts = {}) {
     return false;
   };
   const classicEvidence = (name) => selfOrAncestor(name, classicContributed);
-  // The same evidence for a module, looked for no higher than its own tab: an edit of the container all tabs share
-  // says nothing about one of them.
+  // The same evidence for a module whose tab depends on the stand (`shownWhen`), looked for no higher than its own
+  // tab: an edit of the container all tabs share says nothing about one of them.
   const editedInOwnTab = (name) => selfOrAncestor(name, classicContributed, (i) => i.isTab);
   // Whether the page switched the element off: it or an ancestor carries `visible: false`, or the method the base page
-  // asks about it returns false. A removed element is not in `eff.items` at all.
+  // asks about its tab returns false while the element is on that tab. A removed element is not in `eff.items` at all.
   const hiddenInClassic = (name, shownBy) => selfOrAncestor(name, (i) => i.visible === false)
-    || (!!shownBy && (eff.methods || []).some((m) => m.name === shownBy && m.facts?.returnsFalse));
+    || (!!shownBy && selfOrAncestor(name, (i) => i.name === shownBy.tab)
+      && (eff.methods || []).some((m) => m.name === shownBy.method && m.facts?.returnsFalse));
   // Whether to emit a widget outside the DCM signal; an inherited one that depends on the stand is named instead.
   const emitsOnPage = (w, classic, classicEvident) => {
     if ((w.shownByDefault || w.shownWhen) && hiddenInClassic(classic, w.shownBy)) return false;
@@ -3305,7 +3306,9 @@ function mapWidgets(eff, opts = {}) {
       if (!c.fromTemplate) emitCardWidget(c);
       continue;
     }
-    addWidget(WIDGET_BY_MODULE[c.key] || WIDGET_BY_MODULE[c.moduleName], c.key, c.fromTemplate, !c.fromTemplate || editedInOwnTab(c.key));
+    const defs = WIDGET_BY_MODULE[c.key] || WIDGET_BY_MODULE[c.moduleName];
+    const editedTab = !!defs?.some((w) => w.shownWhen) && editedInOwnTab(c.key);
+    addWidget(defs, c.key, c.fromTemplate, !c.fromTemplate || editedTab);
   }
   for (const i of (eff.items || [])) addWidget(WIDGET_BY_CONTAINER[i.name], i.name, i.templateOwned, !i.templateOwned || classicEvidence(i.name));
   // `dcmActive` = DCM is present FOR THIS PAGE'S entity (scoped above). Published so the coverage builder demands the

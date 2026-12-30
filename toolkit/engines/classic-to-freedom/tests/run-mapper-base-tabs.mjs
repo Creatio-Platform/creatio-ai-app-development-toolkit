@@ -21,6 +21,9 @@ const TIMELINE_BASE = { pkg: "Timeline", body: `define("BaseModulePageV2",[],fun
   diff:[{operation:"insert",name:"TimelineTab",parentName:"Tabs",propertyName:"tabs",values:{items:[],order:3}},
     {operation:"insert",name:"TimelineTabContainer",parentName:"TimelineTab",propertyName:"items",values:{itemType:7,items:[]}},
     {operation:"insert",name:"Timeline",parentName:"TimelineTabContainer",propertyName:"items",values:{itemType:4}}]};});` };
+const DCM_BASE = { pkg: "CrtDCM", body: `define("BaseModulePageV2",[],function(){return{
+  modules:{"DcmActionsDashboardModule":{"config":{"schemaName":"DcmSectionActionsDashboard"}}},
+  diff:[{operation:"insert",name:"DcmActionsDashboardModule",parentName:"Header",propertyName:"items",values:{itemType:4}}]};});` };
 const DUPLICATES_BASE = { pkg: "CrtDeduplication", body: `define("BasePageV2",[],function(){return{
   diff:[{operation:"insert",name:"DuplicatesWidgetContainer",parentName:"LeftModulesContainer",propertyName:"items",values:{itemType:7,items:[]}}]};});` };
 
@@ -29,6 +32,7 @@ const page = ({ diff = "", methods = "", entity = "X" } = {}) => `define("${enti
   diff:[{operation:"insert",name:"Name",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}${diff ? "," + diff : ""}]};});`;
 const rowsOf = (r) => checklistGroups(r, {}).flatMap((g) => g.rows.map((row) => ({ ...row, pageKey: g.pageKey })));
 const feedRows = (r) => rowsOf(r).filter((row) => row.deliverableId === FEED_ROW);
+const subPage = (text, heading) => text.split(`#### ${heading}`)[1]?.split(/^### /m)[0] || "";
 const layoutRow = (text, what) => text.split("\n").find((l) => l.startsWith("|") && l.includes(`| ${what} |`)) || "";
 
 export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta }) {
@@ -51,6 +55,8 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
     typedPageSchemas: { XServicePage: { entity: "X", seed: SEED, schemas: [{ pkg: "P", body: page() }] } } });
   check("base tabs: a typed page that inherits the Feed tab has its own gated row",
     () => feedRows(typed).some((row) => row.pageKey?.startsWith("typed:")), () => feedRows(typed));
+  check("base tabs: a typed page that inherits the Feed tab has the Feed in its own plan Layout",
+    () => layoutRow(subPage(typed.plan, "Typed form: XServicePage"), "Feed (ESN)").includes("get-page"), () => subPage(typed.plan, "Typed form: XServicePage"));
   const child = migrate({ schemas: [{ pkg: "P", body: `define("XPage",[],function(){return{entitySchemaName:"X",
       details:{"Lines":{"schemaName":"LineDetail","entitySchemaName":"Line","filter":{"detailColumn":"X","masterColumn":"Id"}}},
       diff:[{operation:"insert",name:"LinesTab",parentName:"Tabs",propertyName:"tabs",values:{items:[]}},
@@ -58,6 +64,16 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
     childPageSchemas: { Line: { entity: "Line", editPage: "LinePage", seed: SEED, schemas: [{ pkg: "P", body: page({ entity: "Line" }) }], entityColumns: { Name: "Text" } } } });
   check("base tabs: a child edit page that inherits the Feed tab has its own gated row",
     () => feedRows(child).some((row) => row.pageKey?.startsWith("child:")), () => ({ rows: feedRows(child), blocks: child.structure }));
+
+  check("base tabs: a child edit page that inherits the Feed tab has the Feed in its own plan Layout",
+    () => layoutRow(subPage(child.plan, "Child page: Line"), "Feed (ESN)").includes("get-page"), () => subPage(child.plan, "Child page: Line"));
+
+  // ---- a Feed on another tab ----
+  const moved = { diff: `{operation:"insert",name:"OwnTab",parentName:"Tabs",propertyName:"tabs",values:{items:[]}},
+      {operation:"move",name:"ESNFeedContainer",parentName:"OwnTab",propertyName:"items"}` };
+  const movedAway = migrate({}, { ...moved, methods: "getEsnTabVisible:function(){return false;}" });
+  check("base tabs: a feed container moved to another tab stays in the plan when the page switches off only the Feed tab",
+    () => widgets(movedAway).includes("Feed (ESN)") && feedRows(movedAway).length === 1, () => ({ widgets: widgets(movedAway), rows: feedRows(movedAway) }));
 
   // ---- a Feed Classic does not show ----
   const HIDDEN = {
@@ -91,6 +107,20 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
     () => claimed?.outcome === "missing", () => claimed);
   check("base tabs: a built page with `crt.Feed` closes the row", () => verdict(builtWith([FEED]))?.outcome === "ok", () => verdict(builtWith([FEED])));
 
+  const DECLINED = { deliverableStatus: { [`main#${FEED_ROW}`]: { status: "wont-do", decision: "D4" } } };
+  const asksForFeed = (res) => res.rows.filter((row) => ["missing", "unverified"].includes(row.outcome) && /crt\.Feed/.test(`${row.deliverable} ${row.evidence}`));
+  const withoutFeed = renderVerify(inherited, {}, builtWith([]));
+  check("base tabs: a missing Feed is asked for by its gated row only", () => asksForFeed(withoutFeed).length === 1
+    && asksForFeed(withoutFeed)[0].vkType === "feature", () => asksForFeed(withoutFeed));
+  const withDecision = renderVerify(inherited, DECLINED, builtWith([]));
+  check("base tabs: no row waits for a Feed the user decided not to build", () => asksForFeed(withDecision).length === 0, () => asksForFeed(withDecision));
+  const headerRow = (r) => rowsOf(r).find((row) => row.deliverableId === "layout:Header");
+  check("base tabs: a Header that holds only the Feed leaves nothing to confirm by hand",
+    () => !!headerRow(inherited)?.info && headerRow(inherited).label.includes("Feed (ESN)"), () => headerRow(inherited));
+  const withCase = migrate({ seed: [...SEED, DCM_BASE], signals: { ...FULL_SIGNALS, dcm: { resolved: true, present: true } } });
+  check("base tabs: a Header that holds the Feed and a case progress bar is still checked for the progress bar",
+    () => !headerRow(withCase)?.info && headerRow(withCase)?.vk?.widgets.join() === "crt.EntityStageProgressBar", () => headerRow(withCase));
+
   // ---- a Feed that is not on the page reaches the result report ----
   const section = (md, n) => md.split(/^(?=## )/m).find((s) => s.startsWith(`## ${n}. `)) || "";
   const missing = renderFinalReport({ result: inherited, verifyRes: renderVerify(inherited, {}, builtWith([])),
@@ -103,10 +133,12 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
     const reason = "the user declined the Feed (D4)";
     const task = { id: "coverage", file: "coverage.md", group: "Coverage", pageKey: "main", status: "done", kind: "build", notes: "",
       rows: [{ label: feedRows(inherited)[0]?.label, outcomeKind: "wont-do", outcome: `wont-do — ${reason}`, outcomeReason: reason, na: null }] };
-    const declined = renderFinalReport({ result: inherited, verifyRes: { rows: [] },
+    const declined = renderFinalReport({ result: inherited, verifyRes: withDecision,
       set: { tasks: [task], planVersion: inherited.planVersion }, dir: path.join(folder, "build-tasks") }).markdown;
     check("base tabs: the result report lists a Feed the user declined, with the decision",
       () => section(declined, 2).includes("crt.Feed") && section(declined, 2).includes("**D4** — No Feed on this page"), () => section(declined, 2));
+    check("base tabs: the result report has no open Feed row once the user declined it",
+      () => !/crt\.Feed.*(MISSING|verify)|(MISSING|verify).*crt\.Feed/.test(section(declined, 3)), () => section(declined, 3));
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
@@ -127,8 +159,18 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
   check("base tabs: a page that edits the Timeline tab still builds it, and does not list it as not migrated",
     () => widgets(placedTimeline).includes("Timeline") && !(placedTimeline.changeSet.baseTabsNotMigrated || []).length,
     () => ({ widgets: widgets(placedTimeline), left: placedTimeline.changeSet.baseTabsNotMigrated }));
+  const hiddenTimeline = migrate({}, { diff: `{operation:"merge",name:"TimelineTab",values:{visible:false}}` });
+  check("base tabs: a page that hides the Timeline tab neither builds it nor lists it as not migrated",
+    () => !widgets(hiddenTimeline).includes("Timeline") && hiddenTimeline.changeSet.baseTabsNotMigrated.length === 0,
+    () => ({ widgets: widgets(hiddenTimeline), left: hiddenTimeline.changeSet.baseTabsNotMigrated }));
   const editedTabs = migrate({}, { diff: `{operation:"merge",name:"Tabs",values:{visible:true}}` });
   check("base tabs: an edit of the container all tabs share does not count as an edit of the Timeline tab",
     () => !widgets(editedTabs).includes("Timeline") && editedTabs.changeSet.baseTabsNotMigrated.length === 1,
     () => ({ widgets: widgets(editedTabs), left: editedTabs.changeSet.baseTabsNotMigrated }));
+
+  // ---- a case module the page only edits ----
+  const noCase = migrate({ seed: [...SEED, DCM_BASE], signals: { ...FULL_SIGNALS, dcm: { resolved: true, present: false } } },
+    { diff: `{operation:"merge",name:"DcmActionsDashboardModule",values:{visible:false}}` });
+  check("base tabs: an edit of the inherited case module adds no case widgets when the object has no case",
+    () => !widgets(noCase).some((w) => /progress bar|next steps/i.test(w)), () => widgets(noCase));
 }

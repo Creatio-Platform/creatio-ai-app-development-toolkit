@@ -2710,21 +2710,23 @@ function buildLayoutGroupRows(cs, regionOf) {
   // on-stand" while the same fields and grids stood confirmed on the page as a whole.
   const add = (region, label, extra = {}) => {
     const k = top(region);
-    if (!byRegion.has(k)) { byRegion.set(k, { fields: 0, names: [], lists: 0, widgets: [], items: [] }); order.push(k); }
+    if (!byRegion.has(k)) { byRegion.set(k, { fields: 0, names: [], lists: 0, widgets: [], items: [], ownRow: 0 }); order.push(k); }
     const e = byRegion.get(k);
     if (label) e.items.push(label); else { e.fields++; if (extra.name) e.names.push(extra.name); }
     if (extra.list) e.lists++;
     if (extra.widgetType) e.widgets.push(extra.widgetType);
+    if (extra.ownRow) e.ownRow++;
   };
   for (const f of (cs.viewConfigDiff || []).filter(isField)) add(regionOf(f.parentName), null, { name: f.name });
   for (const d of cs.details || []) add(d.tab ? regionOf(d.tab) : "⚠ unplaced", `${esc(d.caption || d.detailSchema || d.entity || "detail")}${d.editable ? " (editable)" : ""} — related list`, { list: true });
-  for (const w of cs.widgets || []) add(w.placement === "tab-next-to-feed" ? "Tab · Next steps (new)" : HEADER_TOP_REGION, esc(w.widget), { widgetType: layoutWidgetType(w) });
+  for (const w of cs.widgets || []) add(w.placement === "tab-next-to-feed" ? "Tab · Next steps (new)" : HEADER_TOP_REGION, esc(w.widget), widgetCheck(w));
   for (const w of cs.cardWidgets || []) {
     add(regionOf(w.region), `${esc(w.widgetKey)} (card widget)`);
   }
   return order.map((k) => {
     const e = byRegion.get(k);
     const parts = [];
+    const info = !e.fields && e.ownRow === e.items.length ? { info: "each component here has its own checklist row, which asks for it on the built page" } : {};
     if (e.fields) parts.push(`${e.fields} field${e.fields === 1 ? "" : "s"}`);
     parts.push(...e.items);
     let region = null, caption = null;
@@ -2735,9 +2737,12 @@ function buildLayoutGroupRows(cs, regionOf) {
     // differs from the plan's can still be recognised by what it holds.
     const names = region === "tab" && e.names.length ? { names: e.names } : {};
     const vk = region ? { type: "layout", region, caption, fields: e.fields, ...names, lists: e.lists, widgets: e.widgets.filter(Boolean) } : undefined;
-    return { deliverableId: `layout:${k}`, label: `${k} — ${parts.join(" · ")}`, ...(vk ? { vk } : {}) };
+    return { deliverableId: `layout:${k}`, label: `${k} — ${parts.join(" · ")}`, ...(vk ? { vk } : {}), ...info };
   });
 }
+// How a Layout row checks a widget. A standard feature (the Feed) has a gated row of its own (`gatedFeatures`), and
+// only that row asks for the component: a decision not to build it then closes everything that waits for it.
+const widgetCheck = (w) => (widgetFeature(w.widget) ? { ownRow: true } : { widgetType: layoutWidgetType(w) });
 // The Freedom component a Layout widget resolves to on the built page — the mapping row's `freedom` when it names
 // a component, else inferred from the widget's own name. What the `layout` vk looks for in the region.
 const LAYOUT_WIDGET_TYPE = [[/progress/i, "crt.EntityStageProgressBar"], [/feed|esn/i, "crt.Feed"], [/next steps/i, "crt.NextSteps"],
@@ -2800,8 +2805,8 @@ function companionRows(feature, pageKey = "main") {
 // A detail Classic never placed waits for the user's approval (`detail-unplaced`): until it is answered nothing is
 // built for it, so it owes no gated row.
 const placed = (x) => !x.unplaced;
-// A widget that is a standard feature (the Feed) is gated like one: its Layout row alone reads a missing component as
-// "verify", which a written record can answer, while a `feature` row is closed only by the component on the page.
+// A widget that is a standard feature (the Feed) is gated like one: a `feature` row is closed only by the component on
+// the page, or by a decision not to build it.
 function gatedFeatures(cs) {
   const own = (cs.standardFeatures || []).filter(placed);
   const named = new Set(own.map((s) => s.feature));

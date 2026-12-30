@@ -393,8 +393,8 @@ const FEATURE_ROWS = [
     meta: { feature: FEATURE_FEED, freedom: "Freedom Feed", templateProvided: false, uiShape: "component",
       // The Classic base page shows this tab on every record page that does not hide it, so a page that only inherits
       // it has a Feed: `shownByDefault` emits it without the page's own code naming it, and `shownBy` is the page
-      // method that can switch it off.
-      widgets: [{ widget: "Feed (ESN)", freedom: "Freedom Feed", shownByDefault: true, shownBy: "getEsnTabVisible" }] } }),
+      // method that can switch the tab off, with the tab it switches: a feed moved to another tab does not depend on it.
+      widgets: [{ widget: "Feed (ESN)", freedom: "Freedom Feed", shownByDefault: true, shownBy: { method: "getEsnTabVisible", tab: "ESNTab" } }] } }),
 ];
 
 // The ENTITY fallbacks (`mapper.mjs` L1185-1186 before this): a detail whose SCHEMA name matches nothing but whose
