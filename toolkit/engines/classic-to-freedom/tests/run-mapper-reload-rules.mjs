@@ -111,7 +111,8 @@ export function runReloadRuleChecks({ check, renderVerify, result, opts, fixture
   // The page optimizer hands the model as the source text of the page's difference to its parent.
   const asText = reloads(page(undefined, { modelConfig: `[{ "operation": "merge", "path": [], "values": { "primaryDataSourceName": "DocumentDS" } }]` }), formModule(send(`"DocumentDS"`, RELOAD)));
   check("record reload: the primary name is read from a page model given as source text", () => asText.length === 1, () => asText);
-  const long = lintRunQuality({ main: page(`${send(`"PDS"`, RELOAD)}\nconst rows = [${"0,".repeat(21000)}];`) }).get("main");
+  const longBody = [send('"PDS"', RELOAD), "const rows = [", "0,".repeat(21000), "];"].join("\n");
+  const long = lintRunQuality({ main: page(longBody) }).get("main");
   check("record reload: a page section too long to search is marked as not read", () => long.unreadable.includes("handlers"), () => long.unreadable);
   const configOnly = inForm(`await reloadData(request, ${RELOAD});`, helper("request, config", `"PDS"`, "config"));
   check("record reload: a caller that passes only the config is listed as a caller",
