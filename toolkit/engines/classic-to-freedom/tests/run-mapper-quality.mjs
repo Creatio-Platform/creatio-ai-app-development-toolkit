@@ -490,7 +490,7 @@ const x = 1;`))).findings
   const accepted = unreadableImports(noteSet("- Unreadable import: `PlatformConstantsResources` — the resources schema of a platform module; get-page returns no body for it"));
   const platformAccepted = verifyWithNote("- Unreadable import: `PlatformConstantsResources` — the resources schema of a platform module; get-page returns no body for it");
   // The Page code row and every Code quality row a module's code can break, as this fixture renders them.
-  const MODULE_HELD_ROWS = 22;
+  const MODULE_HELD_ROWS = 23;
   check("verify: a platform module's unread resources schema holds the Page code row and every module Code quality row",
     () => heldOnResources(platformHeld) === MODULE_HELD_ROWS && /⚠ verify/.test(pageCodeLine(platformHeld.markdown)) && !platformHeld.complete,
     () => heldOnResources(platformHeld));
@@ -1089,7 +1089,7 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
   const engineSource = (file) => fs.readFileSync(new URL(`../../_page-quality/engine/${file}`, import.meta.url), "utf8");
   const importsOf = (src) => [...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
   const loadsNothingElse = (src) => !/\bimport\s*\(/.test(src) && !/\brequire\s*\(/.test(src);
-  const SHARED_SIBLINGS = new Set(["./ast.mjs", "./bundle.mjs", "./clio-lint.mjs", "./nearcopy.mjs", "./runtime-rules.mjs"]);
+  const SHARED_SIBLINGS = new Set(["./ast.mjs", "./bundle.mjs", "./clio-lint.mjs", "./nearcopy.mjs", "./reload-rules.mjs", "./runtime-rules.mjs"]);
   const quality = engineSource("quality.mjs");
   check("quality: quality.mjs imports only the shared lint modules (no migration module, no package)",
     () => { const from = importsOf(quality);

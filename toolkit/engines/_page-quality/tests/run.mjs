@@ -46,8 +46,8 @@ const closureOf = (roots) => {
   return [...seen].sort((a, b) => (a < b ? -1 : Number(a > b)));
 };
 
-const SHARED_ROOTS = ["quality.mjs", "nearcopy.mjs", "runtime-rules.mjs", "clio-lint.mjs", "bundle.mjs", "modulewalk.mjs"];
-const SHARED_SET = ["ast.mjs", "bundle.mjs", "clio-lint.mjs", "modulewalk.mjs", "nearcopy.mjs", "processes.mjs", "quality.mjs", "runtime-rules.mjs", "sourcetext.mjs", "verify-vendor.mjs"];
+const SHARED_ROOTS = ["quality.mjs", "nearcopy.mjs", "runtime-rules.mjs", "reload-rules.mjs", "clio-lint.mjs", "bundle.mjs", "modulewalk.mjs"];
+const SHARED_SET = ["ast.mjs", "bundle.mjs", "clio-lint.mjs", "modulewalk.mjs", "nearcopy.mjs", "processes.mjs", "quality.mjs", "reload-rules.mjs", "runtime-rules.mjs", "sourcetext.mjs", "verify-vendor.mjs"];
 const MIGRATION_ONLY = ["engine.mjs", "conventions.mjs", "mapper.mjs", "designspec.mjs", "codemap.mjs", "migrate.mjs"];
 
 console.log("\n— the closure of the shared set");
@@ -70,6 +70,7 @@ const SURFACE = {
   "sourcetext.mjs": ["reEsc", "codeOnly", "calledIn", "IDENT"],
   "nearcopy.mjs": ["nearCopies", "literalConstantsOf", "reimplementedExports", "bindingNames"],
   "runtime-rules.mjs": ["SDK_SURFACE_RULE", "undocumentedSdkFindings"],
+  "reload-rules.mjs": ["RECORD_RELOAD_RULE", "recordReloads"],
   "quality.mjs": ["QUALITY_RULES", "lintPageQuality", "lintModuleQuality", "lintRunQuality"],
 };
 for (const [file, names] of Object.entries(SURFACE)) {

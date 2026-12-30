@@ -5,7 +5,8 @@
 // swallow errors, bare numeric comparison types, loads that wait for each other for no reason, hard-coded record ids,
 // a handler chain cut short, a read that pages through every row, a write whose failure nobody sees, and the rest of
 // `CLIO_RULES`. This file adds what only the whole run can see — code copied between pages and modules, a value two
-// modules declare, an export nobody uses, a call written out where a module wraps it, a page without its own module —
+// modules declare, an export nobody uses, a call written out where a module wraps it, a page without its own module, a
+// record reload that loses its parameters through a helper of another module —
 // and the plan codes left in comments, the strings nobody shows and the SDK members outside the documented surface.
 //
 // Two `--verify` rows read it. The `Page code` row (codemap.mjs) holds a page's function length, its duplicated
@@ -23,6 +24,7 @@ import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFu
 import { GUID_RE, bundleDeps, importedModulesOf, moduleSection } from "./bundle.mjs";
 import { nearCopies, literalConstantsOf, reimplementedExports, bindingNames } from "./nearcopy.mjs";
 import { SDK_SURFACE_RULE, undocumentedSdkFindings } from "./runtime-rules.mjs";
+import { DEFAULT_PRIMARY_SOURCE, RECORD_RELOAD_RULE, recordReloads } from "./reload-rules.mjs";
 import { CLIO_RULES, UNKNOWN_CLIO_RULE, clioRunOf, applyClioPolicy, unparsedFiles } from "./clio-lint.mjs";
 
 export const QUALITY_RULES = Object.freeze({
@@ -39,6 +41,7 @@ export const QUALITY_RULES = Object.freeze({
   wrappedCallInlined: "wrapped-call-inlined",
   sharedExportReimplemented: "shared-export-reimplemented",
   undocumentedSdkMember: SDK_SURFACE_RULE,
+  recordReloadLosesParameters: RECORD_RELOAD_RULE,
 });
 
 // The rules the `Page code` row holds; no `Code quality` row repeats them.
@@ -64,6 +67,7 @@ export const QUALITY_ROW_RULES = Object.freeze([
   { rule: QUALITY_RULES.numericComparisonType, label: "no bare numeric `comparisonType`, also through a local constant or table" },
   { rule: QUALITY_RULES.classicApiInFreedomCode, label: "no raw `DataService` URL and no Classic `Terrasoft` global — send a platform request or use the SDK" },
   { rule: QUALITY_RULES.fixedWaitBeforeRead, label: "no fixed wait before reading data another operation produces — wait for its own result or message" },
+  { rule: QUALITY_RULES.recordReloadLosesParameters, label: "no `crt.LoadDataRequest` for the page's primary data source without `useLastLoadParameters: true`, also through a helper — the page would show and save another record" },
   { rule: QUALITY_RULES.fieldChangeSavesRecord, label: "no field change that saves the record (a change handler sending `crt.SaveRecordRequest`, or a plain write that starts one), unless a decision keeps it" },
   { rule: QUALITY_RULES.undocumentedPlatformApi, label: "no `crt.*` request outside the documented platform requests" },
   { rule: QUALITY_RULES.undocumentedSdkMember, label: "no SDK member outside the documented platform surface (`registry/platform-surface.json`; noted)" },
@@ -89,7 +93,7 @@ export const CLIO_ROW_RULES = Object.freeze(new Set([...Object.values(CLIO_RULES
 
 // The rules that read the run's module bodies (`built.modules`); without them these rows say nothing was checked.
 export const MODULE_BODY_RULES = Object.freeze([QUALITY_RULES.duplicateAcrossModules, QUALITY_RULES.sharedValueInTwoModules,
-  QUALITY_RULES.unusedModuleExport, QUALITY_RULES.wrappedCallInlined, QUALITY_RULES.sharedExportReimplemented]);
+  QUALITY_RULES.unusedModuleExport, QUALITY_RULES.wrappedCallInlined, QUALITY_RULES.sharedExportReimplemented, QUALITY_RULES.recordReloadLosesParameters]);
 
 // A named helper smaller than this many AST nodes (`v => v`) is not worth moving to a module, so copies of it are
 // not reported.
@@ -149,6 +153,7 @@ function lintSection(src, section, page, planCodes) {
   const ast = parseJsExpression(src, { locations: true, onComment: comments });
   if (!ast) { page.unreadable.push(section); return; }
   page.asts.push(ast);
+  if (section === "handlers") page.handlersAst = ast;
   if (section === "handlers" && ast.type === "ArrayExpression") lintHandlers(ast, page);
   lintTree(ast, comments, section, page, planCodes);
 }
@@ -451,7 +456,7 @@ const MIN_COPIED_HANDLER_NODES = 15;
 const MIN_UNBOUND_COPIED_HANDLER_NODES = 40;
 
 function emptyPageLint() {
-  return { findings: [], helpers: [], unreadable: [], handlerShapes: [], asts: [], notChecked: [] };
+  return { findings: [], helpers: [], unreadable: [], handlerShapes: [], asts: [], handlersAst: null, notChecked: [] };
 }
 
 // The module record of one page: the module findings filed there, and the modules that could not be read.
@@ -465,7 +470,7 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
   reportPagesWithoutModule(byPage, pages);
   reportCopiedHandlers(byPage, bindings);
   byPage.modules = new Map();
-  if (!modules || !keys.length) return;
+  if (!modules || !keys.length) { reportRecordReloads(byPage, pages, bindings, []); return; }
   const recordOf = (moduleName) => {
     const key = moduleOwner(moduleName, pages, keys);
     if (!byPage.modules.has(key)) byPage.modules.set(key, { findings: [], unreadable: [] });
@@ -483,6 +488,7 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
   const pageModules = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
   reportReimplementedExports(read, pageModules, wholeRun, (fn) => copied.has(fn), report);
   reportSharedValues(read, report);
+  reportRecordReloads(byPage, pages, bindings, read, report);
   const importers = importerFacts(pages, byPage, bindings, read);
   // Judged only where every user is a run page or a run module: a run page's own `<PageSchema>Module`, and a module a
   // build task of this run created (`created`). A module an earlier run created (a shared module a section migrated
@@ -579,7 +585,7 @@ function moduleFacts(name, src) {
   if (facts.truncated) return { name, error: "the body is too large or too deeply nested to read" };
   const functions = [];
   collectNamedFunctions(mod.factory.body, functions);
-  return { name, factory: mod.factory, deps: mod.deps, argOf: argBindings(mod.factory.params, mod.deps), functions, ...facts,
+  return { name, factory: mod.factory, returned: mod.returned, deps: mod.deps, argOf: argBindings(mod.factory.params, mod.deps), functions, ...facts,
     exports: exportedNames(mod.returned, functions) };
 }
 
@@ -777,6 +783,26 @@ function reportSharedValues(read, report) {
     const list = [...mods].map(([n, d]) => `${codeName(n)} (line ${d.line}${renamed(d)})`).join(", ");
     report(secondModule, QUALITY_RULES.sharedValueInTwoModules, second.line,
       `${codeName(first.text)} is declared in ${list} — keep it in the shared module and import it`);
+  }
+}
+
+// The callers a finding names; more are counted.
+const LISTED_CALLERS = 3;
+
+// A reload of a page's primary data source that loses its parameters (reload-rules.mjs), once per request, on the page
+// or the module that writes the request, with the places that pass the primary name to it.
+function reportRecordReloads(byPage, pages, bindings, read, report) {
+  const primary = new Set([DEFAULT_PRIMARY_SOURCE, ...Object.values(pages).map((p) => p?.modelConfig?.primaryDataSourceName).filter((n) => typeof n === "string" && n)]);
+  const handlers = Object.keys(pages).filter((key) => byPage.get(key)?.handlersAst).map((key) => ({ pageKey: key, root: byPage.get(key).handlersAst,
+    deps: bindings.get(key) || new Map(), place: (line) => `page ${codeName(key)} handlers line ${line}` }));
+  const modules = read.map((m) => ({ moduleName: m.name, root: m.factory.body, returned: m.returned, deps: m.argOf, place: (line) => `${codeName(m.name)} line ${line}` }));
+  for (const { source, line, names, callers } of recordReloads([...handlers, ...modules], primary)) {
+    const more = callers.length > LISTED_CALLERS ? ` and ${callers.length - LISTED_CALLERS} more` : "";
+    const passedBy = callers.length ? `; the name comes from ${callers.slice(0, LISTED_CALLERS).join(", ")}${more}` : "";
+    const text = `${codeName("crt.LoadDataRequest")} reloads ${names.map(codeName).join(", ")} without ${codeName("useLastLoadParameters: true")}, so the page reads the first record`
+      + ` of its object and saves into it — add it to the request's ${codeName("config")}, or send ${codeName("refreshDataConfig")} with ${codeName("RefreshSpecific")}${passedBy}`;
+    if (source.moduleName) report(source.moduleName, QUALITY_RULES.recordReloadLosesParameters, line, text);
+    else byPage.get(source.pageKey).findings.push(finding(QUALITY_RULES.recordReloadLosesParameters, "handlers", line, text));
   }
 }
 
