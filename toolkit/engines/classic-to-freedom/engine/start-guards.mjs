@@ -149,10 +149,9 @@ function attributesRead(tests, fn, methods) {
     const name = attributeRead(node);
     if (name) out.add(name);
     const called = (methods.get(calledMember(node)) || []).filter((f) => !seen.has(f.body));
-    stack.push(...called.map((f) => ({ node: f.body, locals: localsOf(f) })));
-    const given = node.type === "Identifier" ? locals.get(node.name) || [] : [];
-    stack.push(...given.filter((g) => g.at < node.start).flatMap((g) => g.nodes).map((n) => ({ node: n, locals })));
-    stack.push(...childNodesOf(node).map((c) => ({ node: c, locals })));
+    const given = (node.type === "Identifier" ? locals.get(node.name) || [] : []).filter((g) => g.at < node.start);
+    stack.push(...called.map((f) => ({ node: f.body, locals: localsOf(f) })),
+      ...[...given.flatMap((g) => g.nodes), ...childNodesOf(node)].map((n) => ({ node: n, locals })));
   }
   return out;
 }
