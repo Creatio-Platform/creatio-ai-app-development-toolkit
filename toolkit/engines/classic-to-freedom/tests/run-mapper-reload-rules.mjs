@@ -1,0 +1,111 @@
+// RECORD RELOADS: `crt.LoadDataRequest` for the page's primary data source must keep its load parameters
+// (`useLastLoadParameters: true`), or the page reads the first record of the object and saves into it. The rule fires
+// on the request wherever its data source name and its config are written — in place, in a constant, or passed to a
+// helper of this or another module — and stays silent on every safe form and on a value it cannot read.
+// Imported and run by `run-mapper-quality.mjs`, which hands it its `check` and the verify payload.
+import fs from "node:fs";
+import path from "node:path";
+import { lintRunQuality, runModuleLint, QUALITY_RULES } from "../../_page-quality/engine/quality.mjs";
+
+const RULE = QUALITY_RULES.recordReloadLosesParameters;
+const RELOAD = `{ loadType: "reload" }`;
+const SAFE = `{ loadType: "reload", useLastLoadParameters: true }`;
+const request = (source, config, more = "") => `{ type: "crt.LoadDataRequest", $context: request.$context, dataSourceName: ${source}, config: ${config}${more} }`;
+const send = (...args) => `await sdk.HandlerChainService.instance.process(${request(...args)});`;
+const define = (name, deps, params, body, exported) => `define("${name}", ${JSON.stringify(["@creatio-devkit/common", ...deps])}, function(sdk${params}) {\n${body}\nreturn ${exported};\n});`;
+
+const FORM = "UsrDoc_FormPageModule", SHARED = "UsrDoc_SharedModule";
+const handlers = (body) => `[{ request: "usr.PostDocument", handler: async (request, next) => {\n${body}\nreturn next?.handle(request);\n} }]`;
+const page = (body = "await form.post(request);", extra = {}) => ({ schemaName: "UsrDoc_FormPage", args: "(sdk, form, shared)",
+  deps: JSON.stringify(["@creatio-devkit/common", FORM, SHARED]), handlers: handlers(body), ...extra });
+
+// The rule's findings of one run, the page's own and its modules', each with the section it is placed on.
+function reloads(pageEntry, modules = null) {
+  const run = lintRunQuality({ main: pageEntry }, modules);
+  return [...(run.get("main")?.findings || []), ...runModuleLint(run, "main").findings].filter((f) => f.rule === RULE);
+}
+const formModule = (body, exported = "{ post }", more = "") => ({ [FORM]: define(FORM, [SHARED], ", shared", `${more}\nasync function post(request) {\n${body}\n}`, exported) });
+const inForm = (body, more = "") => reloads(page(), formModule(body, "{ post }", more));
+const oneAt = (found, section, text) => found.length === 1 && !found[0].advisory && found[0].section === section && found[0].line > 0 && text.every((t) => found[0].text.includes(t));
+
+export function runReloadRuleChecks({ check, renderVerify, result, opts, fixtures }) {
+  // ---- the request written in place ----
+  const cases = (title, table, holds) => {
+    for (const [name, found] of table) check(`record reload: ${title} — ${name}`, () => holds(found), () => found);
+  };
+  cases("reported", [
+    ["in a page handler", reloads(page(send(`"PDS"`, RELOAD)))],
+    ["in a module function", inForm(send(`"PDS"`, RELOAD))],
+    ["with no config at all", inForm(`await sdk.HandlerChainService.instance.process({ type: "crt.LoadDataRequest", $context: request.$context, dataSourceName: "PDS" });`)],
+    ["with `useLastLoadParameters: false`", inForm(send(`"PDS"`, `{ loadType: "reload", useLastLoadParameters: false }`))],
+    ["the name in a constant of the module", inForm(send("PAGE_SOURCE", RELOAD), `const PAGE_SOURCE = "PDS";`)],
+    ["the name in a table of names", inForm(send("SOURCES.page", RELOAD), `const SOURCES = { page: "PDS", items: "ItemsDS" };`)],
+    ["the config in a constant", inForm(send(`"PDS"`, "RELOAD_CONFIG"), `const RELOAD_CONFIG = ${RELOAD};`)],
+    ["the request type in a constant", inForm(send(`"PDS"`, RELOAD).replace(`"crt.LoadDataRequest"`, "LOAD_DATA"), `const LOAD_DATA = "crt.LoadDataRequest";`)],
+    ["one of the names a loop goes through", inForm(`for (const name of ["ItemsDS", "PDS"]) { ${send("name", RELOAD)} }`)],
+    ["one of the names a callback goes through", inForm(`await Promise.all(["ItemsDS", "PDS"].map(async (name) => { ${send("name", RELOAD)} }));`)],
+    ["under the name the page model declares as primary", reloads(page(undefined, { modelConfig: { primaryDataSourceName: "DocumentDS" } }), formModule(send(`"DocumentDS"`, RELOAD)))],
+  ], (found) => found.length === 1 && !found[0].advisory);
+
+  // ---- a helper that takes the name, the config or both ----
+  const helper = (params, source, config) => `async function reloadData(${params}) { ${send(source, config)} }`;
+  const viaShared = (sharedBody, call, exported = "{ reloadData }") => reloads(page(), { ...formModule(call),
+    [SHARED]: define(SHARED, [], "", sharedBody, exported) });
+  const plain = helper("request, dataSourceName", "dataSourceName", RELOAD);
+  cases("reported through a helper", [
+    ["of the same module", inForm(`await reloadData(request, "PDS");`, plain)],
+    ["of the shared module", viaShared(plain, `await shared.reloadData(request, "PDS");`)],
+    ["taken from the shared module by destructuring", viaShared(plain, `const { reloadData } = shared; await reloadData(request, "PDS");`)],
+    ["exported under another name", viaShared(plain, `await shared.refresh(request, "PDS");`, "{ refresh: reloadData }")],
+    ["written in the exported object", viaShared("", `await shared.reloadData(request, "PDS");`, `{ reloadData: async (request, name) => { ${send("name", RELOAD)} } }`)],
+    ["whose default name is the primary source", inForm("await reloadData(request);", helper(`request, name = "PDS"`, "name", RELOAD))],
+    ["that takes one options object", inForm(`await reloadData({ request, source: "PDS" });`, helper("{ request, source }", "source", RELOAD))],
+    ["that reads its options by member", inForm(`await reloadData(request, { source: "PDS" });`, helper("request, options", "options.source", RELOAD))],
+    ["that takes a list of names", inForm(`await reloadData(request, ["ItemsDS", "PDS"]);`, `async function reloadData(request, names) { for (const name of names) { ${send("name", RELOAD)} } }`)],
+    ["that also takes the config", inForm(`await reloadData(request, "PDS", ${RELOAD});`, helper("request, name, config", "name", "config"))],
+    ["that another helper calls", viaShared(plain + " async function refreshAll(request, name) { await reloadData(request, name); }", `await shared.refreshAll(request, "PDS");`, "{ refreshAll }")],
+    ["with the name in a constant the shared module exports", viaShared(plain + ` const PAGE_SOURCE = "PDS";`, "await shared.reloadData(request, shared.PAGE_SOURCE);", "{ reloadData, PAGE_SOURCE }")],
+  ], (found) => found.length === 1 && !found[0].advisory);
+  const crossModule = viaShared(plain, `\nawait shared.reloadData(request, "PDS");\nawait shared.reloadData(request, "ItemsDS");`);
+  check("record reload: a shared helper is one finding on the helper's request, naming the caller that passes the primary source",
+    () => oneAt(crossModule, `module ${SHARED}`, ["`PDS`", "useLastLoadParameters: true", `\`${FORM}\` line 5`]) && !crossModule[0].text.includes("line 6"), () => crossModule);
+  const fromPage = reloads(page(`await shared.reloadData(request, "PDS");`), { [SHARED]: define(SHARED, [], "", plain, "{ reloadData }") });
+  check("record reload: a page handler that passes the primary source to a module helper is named as the caller",
+    () => oneAt(fromPage, `module ${SHARED}`, ["page `main` handlers line 2"]), () => fromPage);
+  const twoCallers = inForm(`await reloadData(request, "PDS"); }\nasync function cancel(request) { await reloadData(request, "PDS");`, plain);
+  check("record reload: one helper with two callers is one finding that names both",
+    () => twoCallers.length === 1 && (twoCallers[0].text.match(/line \d+/g) || []).length === 2, () => twoCallers);
+
+  // ---- the safe forms, and what cannot be read ----
+  cases("not reported", [
+    ["the load parameters are kept", inForm(send(`"PDS"`, SAFE))],
+    ["`refreshDataConfig`", inForm(`await sdk.HandlerChainService.instance.process({ type: "crt.LoadDataRequest", $context: request.$context, refreshDataConfig: { refreshType: "RefreshSpecific", dataSourceNames: ["PDS"] } });`)],
+    ["explicit parameters name the record", inForm(send(`"PDS"`, RELOAD, `, parameters: [{ type: "primaryColumnValue", value: id }]`))],
+    ["another data source", inForm(send(`"ItemsDS"`, RELOAD))],
+    ["another request", inForm(send(`"PDS"`, RELOAD).replace("crt.LoadDataRequest", "crt.SaveRecordRequest"))],
+    ["a helper nobody passes the primary source to", inForm(`await reloadData(request, "ItemsDS");`, plain)],
+    ["a helper that keeps the parameters", inForm(`await reloadData(request, "PDS");`, helper("request, name", "name", SAFE))],
+    ["a helper given the safe config with the primary source, the short one with a list",
+      inForm(`await reloadData(request, "PDS", ${SAFE}); await reloadData(request, "ItemsDS", ${RELOAD});`, helper("request, name, config", "name", "config"))],
+    ["a name that is computed", inForm(send("sourceOf(request)", RELOAD))],
+    ["a config that is computed", inForm(send(`"PDS"`, "configOf(request)"))],
+    ["a config spread from elsewhere", inForm(send(`"PDS"`, "{ ...request.config }"))],
+    ["a parameter that hides a constant of the same name", inForm(`await reloadData(request, "ItemsDS");`, `const name = "PDS"; ` + helper("request, name", "name", RELOAD))],
+    ["helpers that call each other", inForm(`await a(request, "ItemsDS");`, "async function a(request, name) { await b(request, name); } async function b(request, name) { await a(request, name); " + send("name", RELOAD) + " }")],
+  ], (found) => found.length === 0);
+  for (const dir of ["module-lint-v3", "module-lint-v4", "module-lint-v5", "mbcontract-v2-recorded/modules", "mbcontract-v3-recorded/modules", "mbcontract-v4-recorded/modules"]) {
+    const folder = path.join(fixtures, dir);
+    const modules = Object.fromEntries(fs.readdirSync(folder).filter((f) => f.endsWith(".js")).map((f) => [f.slice(0, -3), fs.readFileSync(path.join(folder, f), "utf8")]));
+    const found = reloads({ ...page(), deps: JSON.stringify(Object.keys(modules)) }, modules);
+    check(`record reload: the ${dir} modules reload the record safely and give no finding`, () => Object.keys(modules).length > 0 && found.length === 0, () => found);
+  }
+
+  // ---- the verify row ----
+  const table = (config) => renderVerify(result, opts, { pages: { main: { ...page(), parentSchemaName: "PageWithTabsFreedomTemplate", viewConfig: { items: [] },
+    validators: "{}", converters: "{}", body: "body-clean" } }, modules: { ...formModule(`await shared.reloadData(request, "PDS");`),
+    [SHARED]: define(SHARED, [], "", helper("request, name", "name", config), "{ reloadData }") } }).markdown;
+  const row = (md) => md.split("\n").find((l) => l.includes(`[code-quality] ${RULE} —`)) || "";
+  const bad = row(table(RELOAD)), good = row(table(SAFE));
+  check("record reload (verify): the request that loses the record blocks its Code quality row and the safe one closes it",
+    () => /⚠ verify/.test(bad) && bad.includes(SHARED) && /✅ Done/.test(good), () => [bad, good]);
+}
