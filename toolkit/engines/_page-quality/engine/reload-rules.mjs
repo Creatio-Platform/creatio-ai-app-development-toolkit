@@ -55,12 +55,8 @@ function visit(node, scope, out) {
   const inner = enterScope(node, scope);
   if (node.type === "VariableDeclaration") declareVariables(node, inner);
   if (node.type === "ObjectExpression") out.requests.push(...loadRequestOf(node, inner));
-  if (node.type === "AssignmentExpression") out.changes.push({ target: node.left, value: node.right, scope: inner });
-  if (node.type === "BinaryExpression" && EQUALITY.has(node.operator)) {
-    for (const [target, other] of [[node.left, node.right], [node.right, node.left]]) if (!isNothing(other)) out.changes.push({ target, compared: true, scope: inner });
-  }
+  out.changes.push(...changesOf(node).map((change) => ({ ...change, scope: inner })));
   if (node.type === "CallExpression") {
-    if (isObjectCall(node, "assign")) out.changes.push({ target: node.arguments[0], merged: true, scope: inner });
     out.calls.push({ node, scope: inner, source: out });
     const [callback] = node.arguments;
     if (isFunction(callback) && LIST_CALLBACKS.has(memberKey(node.callee))) out.listOf.set(callback, node.callee.object);
@@ -70,6 +66,14 @@ function visit(node, scope, out) {
 
 const EQUALITY = new Set(["===", "!==", "==", "!="]);
 const isNothing = (node) => (node.type === "Literal" && node.value === null) || (node.type === "Identifier" && node.name === "undefined");
+
+// What a node does to a name or to a member of it: assigns a value, merges keys into it, or compares it with a value.
+function changesOf(node) {
+  if (node.type === "AssignmentExpression") return [{ target: node.left, value: node.right }];
+  if (node.type === "CallExpression" && isObjectCall(node, "assign")) return [{ target: node.arguments[0], merged: true }];
+  if (node.type !== "BinaryExpression" || !EQUALITY.has(node.operator) || isNothing(node.left) || isNothing(node.right)) return [];
+  return [{ target: node.left, compared: true }, { target: node.right, compared: true }];
+}
 
 // The binding a member chain starts from and the path it reads: `config.keep` is `keep` of the binding `config`.
 function targetOf({ target, scope }) {

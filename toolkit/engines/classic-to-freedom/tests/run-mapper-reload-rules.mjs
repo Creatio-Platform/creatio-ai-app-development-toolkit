@@ -14,6 +14,7 @@ const request = (source, config, more = "") => `{ type: "crt.LoadDataRequest", $
 const send = (...args) => `await sdk.HandlerChainService.instance.process(${request(...args)});`;
 // A request whose `useLastLoadParameters` is the variable `keep`, and one whose config is the variable `config`.
 const SEND_KEEP = send("name", '{ loadType: "reload", useLastLoadParameters: keep }');
+const BY_NAME = `name === "PDS" ? ${SAFE} : ${RELOAD}`;
 const SEND_CONFIG = send('"PDS"', "config");
 const define = (name, deps, params, body, exported) => `define("${name}", ${JSON.stringify(["@creatio-devkit/common", ...deps])}, function(sdk${params}) {\n${body}\nreturn ${exported};\n});`;
 
@@ -94,7 +95,7 @@ export function runReloadRuleChecks({ check, renderVerify, result, opts, fixture
   const configOnly = inForm(`await reloadData(request, ${RELOAD});`, helper("request, config", `"PDS"`, "config"));
   check("record reload: a caller that passes only the config is listed as a caller",
     () => configOnly.length === 1 && configOnly[0].text.includes(`; called from \`${FORM}\` line `), () => configOnly);
-  const fiveCallers = inForm(Array(5).fill(`await reloadData(request, "PDS");`).join("\n"), plain);
+  const fiveCallers = inForm(new Array(5).fill(`await reloadData(request, "PDS");`).join("\n"), plain);
   check("record reload: a helper with five callers names three and counts the rest",
     () => fiveCallers.length === 1 && (fiveCallers[0].text.match(/line \d+/g) || []).length === 3 && fiveCallers[0].text.endsWith(" and 2 more"), () => fiveCallers);
   const twoCallers = inForm(`await reloadData(request, "PDS"); }\nasync function cancel(request) { await reloadData(request, "PDS");`, plain);
@@ -134,8 +135,8 @@ export function runReloadRuleChecks({ check, renderVerify, result, opts, fixture
     ["a computed config with a short one after `||`", inForm(send(`"PDS"`, `configOf(request) || ${RELOAD}`))],
     ["a computed name with the primary one after `??`", inForm(send(`request.source ?? "PDS"`, RELOAD))],
     ["a helper that sends the primary source another way", inForm(`await reloadData(request, "PDS");`, `async function reloadData(request, name) { if (name === "PDS") { return refresh(request); } ${send("name", RELOAD)} }`)],
-    ["a helper that picks the config by the name", inForm(`await reloadData(request, "PDS");`, helper("request, name", "name", `name === "PDS" ? ${SAFE} : ${RELOAD}`))],
-    ["a loop that picks the config by the name", inForm(`for (const name of ["ItemsDS", "PDS"]) { ${send("name", `name === "PDS" ? ${SAFE} : ${RELOAD}`)} }`)],
+    ["a helper that picks the config by the name", inForm(`await reloadData(request, "PDS");`, helper("request, name", "name", BY_NAME))],
+    ["a loop that picks the config by the name", inForm(`for (const name of ["ItemsDS", "PDS"]) { ${send("name", BY_NAME)} }`)],
     ["a parameter that hides a constant of the same name", inForm(`await reloadData(request, "ItemsDS");`, `const name = "PDS"; ` + helper("request, name", "name", RELOAD))],
     ["helpers that call each other", inForm(`await a(request, "ItemsDS");`, "async function a(request, name) { await b(request, name); } async function b(request, name) { await a(request, name); " + send("name", RELOAD) + " }")],
   ], (found) => found.length === 0);
