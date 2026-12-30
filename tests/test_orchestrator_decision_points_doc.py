@@ -63,7 +63,7 @@ class OrchestratorDecisionPointDocTests(unittest.TestCase):
                      "After a refusal, offer a solution with built-in components",
                      "Record the answer in the Technical Implementation Handoff",
                      "Name each approved component in the final summary.",
-                     "always pass `workspace-path`",
+                     "always pass `workspace-path` to `validate-page`, `update-page`, `sync-pages` and `get-component-info`",
                      "pass only approved types in `confirm-custom-components`"):
             self.assertIn(rule, point)
 

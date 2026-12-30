@@ -157,7 +157,7 @@ NOTHING to Creatio. Persistence happens only after the developer approves at `ap
    recommended mobile template, and the section/workplace registration intent. For each unsupported /
    manual-decision item use this message shape: *"Component X is not supported in Freedom UI Mobile
    Designer. Recommended action: replace it with Y, or configure this part manually."* For a custom web component
-   look for a built-in replacement first (read-only `get-component-info` with schema-type `mobile`); with none,
+   look for a built-in replacement first (read-only `get-component-info` with schema-type `mobile` and `workspace-path`); with none,
    also offer a custom mobile component (decision point `approve-custom-component`). Keep
    decisions at the level of *what to do* (replace with Y / do manually / skip) — apart from that lookup, do NOT
    resolve `crt.List` `itemLayout` columns, `mobileContracts`, or `get-component-info` here; that happens
@@ -213,8 +213,10 @@ NOTHING to Creatio. Persistence happens only after the developer approves at `ap
      `target-schema-uid=<create-page schemaUId>`, per the create-page step).
    - **Custom mobile component** — only for a component the developer approved at `approve-custom-component`:
      read clio `get-guidance` with name `mobile-view-elements` and follow it to build, deliver and place the
-     component. Pass `workspace-path` to `validate-page` and `update-page`, and only the approved types in
-     `confirm-custom-components`.
+     component. Pass only the approved types in `confirm-custom-components`.
+   - **`workspace-path`** — for a mobile page with a custom component, a new or an existing one (step 8a
+     included), always pass it to `validate-page`, `update-page` and `get-component-info`: without it clio
+     cannot check the component.
    - Run `validate-page` and resolve findings before treating the page as done (undeclared bindings, a
      lookup-path attribute missing its `type`, a field missing its caption `label`). It is the backstop
      that blocks the save when a required property was dropped — the article details what it enforces.
@@ -305,7 +307,8 @@ NOTHING to Creatio. Persistence happens only after the developer approves at `ap
      another `web-page`-kind request, or a `paramMap` entry for `schemaName`, resolve the actual target
      param from that rule instead of assuming `schemaName`. This is a point patch of one param on the
      binding already sitting there, not a clone-and-swap of a saved snapshot — there is no `originalBinding`
-     field to clone. Then `update-page` and `validate-page`.
+     field to clone. Then `update-page` and `validate-page` (with `workspace-path` when the page has a custom
+     component, as in step 7).
      This is itself a write to an ALREADY-converted page, whose own `approve-conversion-plan` was decided when
      it was converted, so it needs no new one: `convert-missing-pages` shows the pages that point at each
      target and get repointed, and accepting a candidate (and, at step 2a, reusing its existing page)
