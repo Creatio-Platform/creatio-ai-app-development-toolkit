@@ -177,15 +177,18 @@ function resolveStep(node, path, scope, search, steps) {
     case "ObjectExpression": return path.length ? resolveProperty(node, path, scope, go, readFallback) : [{ kind: "node", node }];
     case "ArrayExpression": return path[0] === EACH ? node.elements.flatMap((e) => go(e, path.slice(1))) : [UNKNOWN];
     case "ConditionalExpression": return [...go(node.consequent), ...go(node.alternate)];
-    case "LogicalExpression": {
-      if (node.operator === "&&") return go(node.right);
-      const terms = withFallbacks(path, [{ at: 0, node: node.right, path, scope }], (p) => go(node.left, p), readFallback);
-      return terms.includes(UNKNOWN) ? [...terms, ...go(node.right)] : terms;
-    }
+    case "LogicalExpression": return resolveLogical(node, path, scope, go, readFallback);
     case "AwaitExpression": return go(node.argument);
     case "CallExpression": return isObjectCall(node, "freeze") ? go(node.arguments[0]) : [UNKNOWN];
     default: return path.length || !(node.type === "Literal" || isFunction(node)) ? [UNKNOWN] : [{ kind: "node", node }];
   }
+}
+
+// `a && b` gives `b` or nothing useful. `a || b` and `a ?? b` give `b` when `a` is missing, and may when `a` is unknown.
+function resolveLogical(node, path, scope, go, readFallback) {
+  if (node.operator === "&&") return go(node.right);
+  const terms = withFallbacks(path, [{ at: 0, node: node.right, path, scope }], (p) => go(node.left, p), readFallback);
+  return terms.includes(UNKNOWN) ? [...terms, ...go(node.right)] : terms;
 }
 
 const isObjectCall = (call, method) => memberKey(call.callee) === method && call.callee.object.name === "Object";

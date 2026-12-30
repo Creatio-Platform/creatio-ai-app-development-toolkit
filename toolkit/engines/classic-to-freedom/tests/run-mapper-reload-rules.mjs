@@ -12,6 +12,9 @@ const RELOAD = `{ loadType: "reload" }`;
 const SAFE = `{ loadType: "reload", useLastLoadParameters: true }`;
 const request = (source, config, more = "") => `{ type: "crt.LoadDataRequest", $context: request.$context, dataSourceName: ${source}, config: ${config}${more} }`;
 const send = (...args) => `await sdk.HandlerChainService.instance.process(${request(...args)});`;
+// A request whose `useLastLoadParameters` is the variable `keep`, and one whose config is the variable `config`.
+const SEND_KEEP = send("name", '{ loadType: "reload", useLastLoadParameters: keep }');
+const SEND_CONFIG = send('"PDS"', "config");
 const define = (name, deps, params, body, exported) => `define("${name}", ${JSON.stringify(["@creatio-devkit/common", ...deps])}, function(sdk${params}) {\n${body}\nreturn ${exported};\n});`;
 
 const FORM = "UsrDoc_FormPageModule", SHARED = "UsrDoc_SharedModule";
@@ -68,7 +71,7 @@ export function runReloadRuleChecks({ check, renderVerify, result, opts, fixture
     ["with a config that replaces the safe one after `||`", inForm(`await reloadData(request, "PDS", ${RELOAD});`, helper("request, name, config", "name", `config || ${SAFE}`))],
     ["whose config after `||` is short", inForm(`await reloadData(request, "PDS");`, helper("request, name, config", "name", `config || ${RELOAD}`))],
     ["with a spread that turns the parameters off", inForm(`await reloadData(request, "PDS", { useLastLoadParameters: false });`, helper("request, name, more", "name", `{ ...${SAFE}, ...more }`))],
-    ["whose destructured options leave the default off", inForm(`await reloadData(request, { name: "PDS" });`, `async function reloadData(request, options) { const { name, keep = false } = options; ${send("name", `{ loadType: "reload", useLastLoadParameters: keep }`)} }`)],
+    ["whose destructured options leave the default off", inForm(`await reloadData(request, { name: "PDS" });`, `async function reloadData(request, options) { const { name, keep = false } = options; ${SEND_KEEP} }`)],
     ["that another helper calls", viaShared(plain + " async function refreshAll(request, name) { await reloadData(request, name); }", `await shared.refreshAll(request, "PDS");`, "{ refreshAll }")],
     ["with the name in a constant the shared module exports", viaShared(plain + ` const PAGE_SOURCE = "PDS";`, "await shared.reloadData(request, shared.PAGE_SOURCE);", "{ reloadData, PAGE_SOURCE }")],
   ], (found) => found.length === 1 && !found[0].advisory);
@@ -111,12 +114,12 @@ export function runReloadRuleChecks({ check, renderVerify, result, opts, fixture
     ["a safe config after `??`", inForm(`await reloadData(request, "PDS");`, helper("request, name, config", "name", `config ?? ${SAFE}`))],
     ["a safe config after `||`, two helpers deep", inForm(`await outer(request);`, helper("request, name, config", "name", `config || ${SAFE}`) + ` async function outer(request, config) { await reloadData(request, "PDS", config); }`)],
     ["a safe default config", inForm(`await reloadData(request, "PDS");`, helper(`request, name, config = ${SAFE}`, "name", "config"))],
-    ["a safe default of a destructured option", inForm(`await reloadData(request, { name: "PDS" });`, `async function reloadData(request, options) { const { name, keep = true } = options; ${send("name", `{ loadType: "reload", useLastLoadParameters: keep }`)} }`)],
+    ["a safe default of a destructured option", inForm(`await reloadData(request, { name: "PDS" });`, `async function reloadData(request, options) { const { name, keep = true } = options; ${SEND_KEEP} }`)],
     ["a safe default for the whole options object", inForm(`await reloadData(request);`, helper(`request, { name, keep = false } = { name: "PDS", keep: true }`, "name", `{ loadType: "reload", useLastLoadParameters: keep }`))],
     ["a safe config with the caller's options spread over it", inForm(`await reloadData(request, "PDS"); await reloadData(request, "PDS", { loadType: "reload" });`, helper("request, name, more", "name", `{ ...${SAFE}, ...more }`))],
     ["a safe config with a conditional spread after it", inForm(send(`"PDS"`, `{ useLastLoadParameters: true, ...(isReload && { loadType: "reload" }) }`))],
-    ["a config completed by an assignment", inForm(`const config = ${RELOAD}; config.useLastLoadParameters = true; ${send(`"PDS"`, "config")}`)],
-    ["a config completed by `Object.assign`", inForm(`const config = ${RELOAD}; Object.assign(config, extra); ${send(`"PDS"`, "config")}`)],
+    ["a config completed by an assignment", inForm(`const config = ${RELOAD}; config.useLastLoadParameters = true; ${SEND_CONFIG}`)],
+    ["a config completed by `Object.assign`", inForm(`const config = ${RELOAD}; Object.assign(config, extra); ${SEND_CONFIG}`)],
     ["a parameter completed by an assignment", inForm(`await reloadData(request, "PDS", ${RELOAD});`, `async function reloadData(request, name, config) { config.useLastLoadParameters = true; ${send("name", "config")} }`)],
     ["a parameter that is reassigned", inForm(`await reloadData(request, "PDS");`, `async function reloadData(request, name, config) { config = configOf(name); ${send("name", "config")} }`)],
     ["a request completed by an assignment", inForm(`const load = { type: "crt.LoadDataRequest", dataSourceName: "PDS" }; load.config = ${SAFE}; await sdk.HandlerChainService.instance.process(load);`)],
