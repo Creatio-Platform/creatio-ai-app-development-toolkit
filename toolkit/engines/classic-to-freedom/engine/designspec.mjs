@@ -1790,7 +1790,7 @@ const FREEDOM_TARGET = {
   "set-values": "handler setting the view-model attribute(s)",
   "filter-build": "data-source filter (built in a handler when it is dynamic)",
   "sys-setting": "read the system setting on the Freedom side — do not inline its current value",
-  refresh: "`crt.LoadDataRequest` / data-source reload from a handler",
+  refresh: "`crt.LoadDataRequest` from a handler; `refreshDataConfig` keeps the open record; no reload of a list after `sdk.Model` writes of its rows",
   passthrough: "confirm template provides it",
 };
 // Every key above is a category `categorize` can actually return, i.e. one backed by body evidence. Do NOT add an
