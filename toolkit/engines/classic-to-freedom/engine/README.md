@@ -612,6 +612,9 @@ dashboard a page shows inside itself (read into `manifest.cardDashboards`; a pag
 record is a plan gap, and the plan lists them under `### Dashboards shown inside pages`), `numbering:<pageKey>`,
 `no-trigger:<pageKey>`, `multi-currency:<pageKey>`, `copy-values:<pageKey>`, `opener-refresh:<pageKey>`,
 `reused-page:<pageKey>` and `inline-required:<pageKey>`.
+Every built page except the list gets a **Page layout** row (`block-sizing.mjs`): open when a grid row that shares the
+window's height (`fr`, or `auto` in a stretched grid) holds a block of fields above another block, with the container,
+the blocks and the value to set.
 The preview page (`preview-page.mjs`) raises `preview-page:<ClassicMiniPage>` for the Classic mini page whose view mode
 shows a card on hover over a record link (`manifest.previewPage`, or the folded add mini page when that schema shows one).
 Its answer records `choice: "build" | "skip"`; on `build` the checklist carries the `BasePreviewPageTemplate` check,
