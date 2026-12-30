@@ -17,8 +17,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { findOnPath, firstErrorLine } from "./processes.mjs";
+import { findOnPath, firstErrorLine, runTool } from "./processes.mjs";
 import { parseDefineModule } from "./ast.mjs";
 import { bundleDeps, importedModulesOf, moduleSection } from "./bundle.mjs";
 
@@ -97,7 +96,7 @@ function runClioOn(files, extra) {
       fs.writeFileSync(file, f.text, "utf8");
       args.push(f.flag, file);
     }
-    const r = spawnSync(exe, [...args, ...extra], { encoding: "utf8", timeout: 120000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    const r = runTool(exe, [...args, ...extra], { encoding: "utf8", timeout: 120000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
     return readRunOutput(r);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
