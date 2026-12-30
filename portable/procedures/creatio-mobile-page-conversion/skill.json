@@ -1,7 +1,7 @@
 {
   "name": "creatio-mobile-page-conversion",
   "kind": "procedure",
-  "version": "1.18.0",
+  "version": "2.0.0",
   "minClioVersion": "8.1.0.141",
   "articles": [
     "freedom-page-web-to-mobile-conversion",
