@@ -25,27 +25,44 @@ function nodesOf(root) {
 
 // ---- the conditions on the way to a node ------------------------------------------------------------------------
 
-// A statement that leaves the function: `return`, `throw`, or a block with one of them.
-function leaves(stmt) {
-  if (stmt?.type === "BlockStatement") return stmt.body.some(leaves);
-  return stmt?.type === "ReturnStatement" || stmt?.type === "ThrowStatement";
+const isBranch = (n) => n.type === "IfStatement" || n.type === "SwitchStatement";
+// The statements directly under one: the branches of an `if`, the bodies of a `switch` and of a block.
+function innerStatements(stmt) {
+  if (stmt.type === "IfStatement") return [stmt.consequent, stmt.alternate].filter(Boolean);
+  if (stmt.type === "SwitchStatement") return stmt.cases.flatMap((c) => c.consequent);
+  return stmt.type === "BlockStatement" ? stmt.body : [];
 }
-const isEarlyExit = (s) => s.type === "IfStatement" && (leaves(s.consequent) || leaves(s.alternate));
-// Each child of `node` with the conditions that decide whether it runs: the test of the branch it is in, and every
-// earlier `if (…) return;` of its block.
+// Whether a statement can leave the function (`return`, `throw`), itself or in one of its branches.
+const leaves = (stmt) => stmt.type === "ReturnStatement" || stmt.type === "ThrowStatement" || innerStatements(stmt).some(leaves);
+const testsOf = (stmt) => (stmt.type === "IfStatement" ? [stmt.test] : [stmt.discriminant, ...stmt.cases.map((c) => c.test).filter(Boolean)]);
+// The conditions that decide whether the code after `stmt` runs: those of each branch that can leave the function.
+function exitTests(stmt) {
+  if (!leaves(stmt)) return [];
+  return [...(isBranch(stmt) ? testsOf(stmt) : []), ...innerStatements(stmt).flatMap(exitTests)];
+}
+// The statements of one list, each with the conditions of the earlier exits.
+function guardedStatements(statements, tests) {
+  let before = tests;
+  return statements.map((s) => {
+    const entry = [s, before];
+    before = [...before, ...exitTests(s)];
+    return entry;
+  });
+}
+// Each child of `node` with the conditions that decide whether it runs: the test of the branch it is in, and those of
+// every earlier exit of its block.
 function guardedChildren(node, tests) {
   if (node.type === "IfStatement" || node.type === "ConditionalExpression") {
     const inner = [...tests, node.test];
     return [[node.test, tests], [node.consequent, inner], [node.alternate, inner]].filter(([n]) => n);
   }
   if (node.type === "LogicalExpression") return [[node.left, tests], [node.right, [...tests, node.left]]];
-  if (node.type !== "BlockStatement") return childNodesOf(node).map((c) => [c, tests]);
-  let before = tests;
-  return node.body.map((s) => {
-    const entry = [s, before];
-    if (isEarlyExit(s)) before = [...before, s.test];
-    return entry;
-  });
+  if (node.type === "SwitchStatement") {
+    const inner = [...tests, ...testsOf(node)];
+    return [...testsOf(node).map((t) => [t, tests]), ...node.cases.flatMap((c) => guardedStatements(c.consequent, inner))];
+  }
+  if (node.type === "BlockStatement") return guardedStatements(node.body, tests);
+  return childNodesOf(node).map((c) => [c, tests]);
 }
 // What one body of `method` does that matters here: the processes it launches and the page methods it uses
 // (`this.name`, and its own method in the layer below through `callParent`), each with the conditions on the way to it.
@@ -67,9 +84,11 @@ function readBody(method, fn, methods) {
 // ---- the values a condition reads -------------------------------------------------------------------------------
 
 const localsOf = (fn) => new Map(nodesOf(fn).filter((n) => n.type === "VariableDeclarator" && n.id.type === "Identifier" && n.init).map((n) => [n.id.name, n.init]));
-// The attribute a node reads: `this.get("X")` or `this.$X`; null for anything else. A dotted name is a resource path.
+const ATTRIBUTE_READERS = new Set(["get", "getLookupValue", "getLookupDisplayValue"]);
+// The attribute a node reads: `this.get("X")`, `this.getLookupValue("X")` or `this.$X`; null for anything else. A dotted
+// name is a resource path.
 function attributeRead(node) {
-  if (calledMember(node) === "get") {
+  if (ATTRIBUTE_READERS.has(calledMember(node))) {
     const name = node.arguments[0]?.value;
     return typeof name === "string" && !name.includes(".") ? name : null;
   }

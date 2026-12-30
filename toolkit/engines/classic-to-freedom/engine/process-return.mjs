@@ -29,7 +29,9 @@ export function processReturnPlanLines(starts, esc) {
     ...starts.map(({ from, processes }) => {
       const guarded = processes.filter((p) => p.attributes.length);
       const checks = guarded.map((p) => `before ${nameText(p, esc)} it reads ${listText(p.attributes, esc)} from the database, the value(s) the Classic code checks`);
-      return `- the ${esc(from)} reloads its data after ${processes.map((p) => nameText(p, esc)).join(", ")}${checks.length ? `; ${checks.join("; ")}` : ""}`;
+      const after = processes.map((p) => nameText(p, esc)).join(", ");
+      const reload = `the ${esc(from)} reloads its data after ${after}`;
+      return `- ${[reload, ...checks].join("; ")}`;
     }), ""];
 }
 
@@ -37,16 +39,17 @@ export function processReturnPlanLines(starts, esc) {
 export function processReturnRows(processes, esc, { list = false } = {}) {
   const names = processes.map((p) => nameText(p, esc)).join(", ");
   const guarded = processes.filter((p) => p.attributes.length);
+  const known = processes.map((p) => p.name).filter((name) => name !== null);
   const attributes = [...new Set(guarded.flatMap((p) => p.attributes))];
   return [
     { deliverableId: "process-return", label: `[process start] the page reads its data again when the user returns from the page of ${names} (${RECIPE})`,
       vk: { type: "processreturn", list } },
     ...(guarded.length ? [{ deliverableId: "process-start-guard",
       label: `[process start] the start reads ${listText(attributes, esc)} from the database before it starts ${guarded.map((p) => nameText(p, esc)).join(", ")}`,
-      vk: { type: "processguard", attributes, unguarded: processes.length - guarded.length } }] : []),
+      vk: { type: "processguard", guarded, names: known } }] : []),
     ...processes.map((p) => ({ deliverableId: `process-start-check:${p.name ?? "runtime"}`,
       label: `[process start] stand check: start ${nameText(p, esc)} from its button on the page, complete it and look at the page again`,
-      vk: { type: "processstartcheck", process: p.name, guarded: p.attributes.length > 0 } })),
+      vk: { type: "processstartcheck", process: p.name, names: known, guarded: p.attributes.length > 0 } })),
   ];
 }
 
@@ -101,22 +104,51 @@ function judgeReload(vk, ctx, helpers, { starts }) {
 const LOADS_MODEL = [/\bModel\s*\.\s*create\s*\(/, /\.\s*load\s*\(/];
 const OTHER_READ = /\b(?:EntitySchemaQuery|SelectQuery|HttpClientService)\b/;
 const readsDatabase = (sources) => sources.some((s) => OTHER_READ.test(s)) || LOADS_MODEL.every((re) => sources.some((s) => re.test(s)));
-// The code names the value, or a constant of a filed module holds its name.
-const namesValue = (name, sources, modules, { reEsc }) => sources.some((s) => new RegExp(String.raw`\b${reEsc(name)}\b`).test(s))
-  || [...modules.values()].some((s) => new RegExp(String.raw`(["'\`])${reEsc(name)}\1`).test(s));
+// The code without the names it uses to read or set a value it already has: `$context["X"]`, `$context.get("X")`,
+// `row[COLUMNS.x]`. What is left names a value as a string only where a request asks for it (`attributes: ["X"]`).
+const withoutPageReads = (source) => source.replace(/(?<=[\w$)\]])\[[^[\]]*\]/g, "").replace(/\.\s*(?:get|set)\s*\([^,()]*/g, "");
+// The names the filed modules give to a string: `X: "MbApproved"`, `X = "MbApproved"`, or a list that holds it.
+const constantsOf = (value, modules, { reEsc }) => {
+  const re = new RegExp(String.raw`([\w$]+)["']?\s*[:=]\s*(?:Object\.freeze\(\s*)?(?:\[[^\]]*)?(["'\`])${reEsc(value)}\2`, "g");
+  return [...modules.values()].flatMap((m) => [...m.matchAll(re)].map((found) => found[1]));
+};
+// Whether the code of a start holds the string `value`, spelled out or through a constant.
+function holdsString(value, sources, ctx, helpers) {
+  const { reEsc } = helpers;
+  const spelled = new RegExp(String.raw`(["'\`])${reEsc(value)}\1`);
+  const constants = constantsOf(value, ctx.modules, helpers).map((name) => new RegExp(String.raw`(?<![\w$])${reEsc(name)}(?![\w$])`));
+  return [spelled, ...constants].some((re) => sources.some((s) => re.test(s)));
+}
+// The starts of one guarded process: those that name it, else those that name none of the page's processes.
+function startsOfProcess(name, starts, names, ctx, helpers) {
+  const naming = (process) => starts.filter((s) => holdsString(process, s.sources, ctx, helpers));
+  const own = name === null ? [] : naming(name);
+  if (own.length) return own;
+  const named = new Set(names.flatMap(naming));
+  return starts.filter((s) => !named.has(s));
+}
 function judgeGuard(vk, ctx, helpers, { starts, missing }) {
-  const open = starts.filter(({ sources }) => !readsDatabase(sources) || !vk.attributes.some((a) => namesValue(a, sources, ctx.modules, helpers)));
-  // Which process a start names is not always readable, so a page that also starts processes Classic does not guard may
-  // have as many starts without the read.
-  if (open.length <= vk.unguarded && open.length < starts.length) return [DONE, `the start reads the database before it sends ${code(RUN_REQUEST)}`, "ok"];
-  return [VERIFY, `${open.map((s) => s.via).join(", ")} starts the process without reading ${listText(vk.attributes, helpers.esc)} from the database${unfiled(missing, helpers)} — the value on the page may be older than the record (${RECIPE})`, "unverified"];
+  const { esc } = helpers;
+  const open = vk.guarded.flatMap(({ name, attributes }) => {
+    const own = startsOfProcess(name, starts, vk.names, ctx, helpers);
+    if (!own.length) return [`no start of ${nameText({ name }, esc)} was found on the page`];
+    return own.flatMap(({ via, sources }) => {
+      const asked = readsDatabase(sources) ? sources.map(withoutPageReads) : [];
+      const unread = attributes.filter((a) => !holdsString(a, asked, ctx, helpers));
+      return unread.length ? [`${via} starts ${nameText({ name }, esc)} without reading ${listText(unread, esc)} from the database`] : [];
+    });
+  });
+  if (!open.length) return [DONE, `the start reads the database before it sends ${code(RUN_REQUEST)}`, "ok"];
+  return [VERIFY, `${open.join("; ")}${unfiled(missing, helpers)} — the value on the page may be older than the record; name each value in the \`attributes\` of the load (${RECIPE})`, "unverified"];
 }
 
 // `--built.processStartCheck`: [{ page, process, outcome: "completed", pageData: "updated" | "stale",
 //   secondStart: "refused" | "started" | "not applicable" }] — `page` is the page key, `main` when left out.
 function resolveProcessStartCheckVk(vk, ctx, { esc }) {
   const all = Array.isArray(ctx.root?.processStartCheck) ? ctx.root.processStartCheck.map(plainObject) : [];
-  const record = all.findLast((r) => (r.page || "main") === ctx.pageKey && (vk.process === null || r.process === vk.process));
+  // The start named at runtime is recorded under the name the user saw: any but the names the other rows are for.
+  const isOfRow = (r) => (vk.process === null ? !vk.names.includes(r.process) : r.process === vk.process);
+  const record = all.findLast((r) => (r.page || "main") === ctx.pageKey && isOfRow(r));
   const name = vk.process === null ? RUNTIME_NAME : code(esc(vk.process));
   if (record?.outcome !== "completed") {
     return [VERIFY, `built, not exercised — start ${name} from its button on the page, complete its page, look at the page behind it and press the button again; record it in \`processStartCheck\` of \`process.json\` (${RECIPE})`, "unverified"];

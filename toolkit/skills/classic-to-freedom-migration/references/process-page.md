@@ -302,8 +302,8 @@ it is closed. So every page that starts a process with a user-task page does the
    by the record's id right before the start, and refuse on the loaded value, not on the page's.
 2. **Start with `saveAtProcessStart: true`** on a record page, because the reload drops edits that are not saved. Set a page
    attribute that says a process was started, before the request; clear it when the start fails.
-3. **Reload in a `crt.HandleViewModelResumeRequest` handler.** Call `next` first: the page loads nothing while it is
-   paused. The request also comes on the first open and after any other page, so reload only when the attribute is set.
+3. **Reload in a `crt.HandleViewModelResumeRequest` handler.** Call `next` first: the platform may hold a
+   load while the page is still paused. The request also comes on the first open and after any other page, so reload only when the attribute is set.
 
 ```js
 // the start, in the page's client module
@@ -328,6 +328,10 @@ if (await $context.UsrProcessStarted) {
 A button that sends `crt.RunBusinessProcessRequest` from the view config keeps these steps in the page's own handler of that
 request, before `next`. Never reload the browser page.
 
+An `sdk.Model` write in the process page makes the page behind it read the changed rows by itself. A list that is
+reloaded while such a read runs can end up empty, so in the process page `await` every write before the button completes the
+step, and send no second load of the same data from the page behind it. What the process writes on the server causes no such read.
+
 **The stand check goes through the button.** Opening the process step directly does not show a stale page. On a test
 record (ask the user first: the process changes it), press the button, complete the process page, look at the page behind it
 without reloading, and press the button again. Record it in `<migration-folder>/process.json`:
@@ -343,5 +347,5 @@ without reloading, and press the button again. Record it in `<migration-folder>/
 | Row | ✅ when |
 | --- | --- |
 | `[process start] the page reads its data again …` | a `crt.HandleViewModelResumeRequest` handler sends `crt.LoadDataRequest`, itself or through the page's modules, and the start saves the record or the handler looks at `HasUnsavedData` |
-| `[process start] the start reads … from the database …` | the code that starts the process loads one of the named values from the database |
+| `[process start] the start reads … from the database …` | the code that starts the process asks the database for every value Classic checks: each one is named in the `attributes` of the load (or in the query), as a string or a constant |
 | `[process start] stand check …` | the record says completed, `updated`, and `refused` when Classic checks a value; `stale` or `started` is ❌ |
