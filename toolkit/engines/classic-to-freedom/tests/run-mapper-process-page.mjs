@@ -364,6 +364,49 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
   check("process page: such a button passes with no request and is ❌ with the close request, which the page's exit sends",
     () => mixedOrders.every((s) => /✅ Done/.test(mixed(s).row) && /❌ MISSING.*the page's exit button closes it/.test(mixed(s, "crt.ClosePageRequest").row)),
     () => mixedOrders.map((s) => [mixed(s).row, mixed(s, "crt.ClosePageRequest").row]));
+  // The Freedom template's own Close and Save in such a role: Close is changed, Save gives way to a button of the page's own.
+  const keptTemplateClose = PAGE.replace(/,\s*\{\s*"operation": "remove",\s*"name": "Button-3a8ac667899d4aa68021a07eb1c7c49c"\s*\}/, "");
+  const routedSave = PAGE.replace('"bindTo": "onSaveButtonClick"', '"bindTo": "onProcessActionButtonClick"');
+  const templateButton = (page, tag, entries, buttons, stepButtons) => {
+    const steps = entries.map((e, i) => ({ ...STEP, element: `Check${i}`, buttons: [{ tag, ...e }] }));
+    const m = manifest({ processPage: { stepsResolved: true, steps } }, page), r = runMigration(m);
+    const processSteps = steps.map((s, i) => ({ process: s.process, element: s.element, page: "P", active: true, buttons: [...stepButtons[i], { name: CANCEL, validate: false }] }));
+    const viewConfig = [...buttons, { name: CANCEL, type: "crt.Button" }, { name: "BackButton", type: "crt.Button", clicked: { request: "crt.ClosePageRequest" } }];
+    const button = r.processPage.buttons.find((b) => b.tag === tag);
+    return { button, plan: r.plan, line: rowOf(r.plan, `(\`${button.classic}\`)`), elements: r.changeSet.tableElements.filter((e) => e.classic === button.classic).map((e) => `${e.element}:${e.request}`),
+      md: renderVerify(r, checklistOpts(m), { pages: { main: { viewConfig } }, processSteps }).markdown };
+  };
+  const TEMPLATE_SAVE = { name: "SaveButton", type: "crt.Button", clicked: { request: "crt.SaveRecordRequest" } };
+  const COMPLETES = { performClosePage: true }, SAVES = { performClosePage: true, performSaveData: true }, CLOSES = { performClosePage: false };
+  const closing = (entries, over) => templateButton(keptTemplateClose, "ClosePage", entries, [TEMPLATE_SAVE, { name: "CloseButton", type: "crt.Button", visible: true, ...over }],
+    entries.map((e) => [{ name: "SaveButton", validate: true }, ...(e.performClosePage ? [{ name: "CloseButton", validate: false }] : [])]));
+  const closeOrders = [[COMPLETES], [COMPLETES, CLOSES], [CLOSES, COMPLETES]];
+  const closeRow = (entries, over) => rowOf(closing(entries, over).md, "→ `CloseButton`");
+  check("process page: a Classic template Close that ends a step is the template's CloseButton without its request and its `visible`; only BackButton is the exit",
+    () => closeOrders.every((e) => /the template's `CloseButton`, changed: remove its `crt.ClosePageRequest`.*replace its `visible`/.test(closing(e).line)
+      && !/exit \(`BackButton` \/ `CloseButton`/.test(closing(e).line) && /✅ Done/.test(closeRow(e))
+      && /✅ Done.*BackButton/.test(rowOf(closing(e).md, "keeps a completing button and an exit"))),
+    () => closeOrders.map((e) => [closing(e).line, closeRow(e), rowOf(closing(e).md, "keeps a completing button and an exit")]));
+  check("process page: that CloseButton is ❌ while it keeps the template's request, or the template's `visible` that hides it once a field is changed",
+    () => closeOrders.every((e) => /❌ MISSING.*asks about unsaved changes/.test(closeRow(e, { clicked: { request: "crt.ClosePageRequest" } }))
+      && /❌ MISSING.*hidden once the user has changed a field/.test(closeRow(e, { visible: "$HasUnsavedData | crt.InvertBooleanValue" }))),
+    () => closeOrders.map((e) => closeRow(e, { visible: "$HasUnsavedData | crt.InvertBooleanValue" })));
+  const saving = (entries, request, extra = []) => templateButton(routedSave, "SaveData", entries, [...extra, { name: "CompleteStepButton", type: "crt.Button", ...(request ? { clicked: { request } } : {}) }],
+    entries.map((e) => (e.performClosePage ? [{ name: "CompleteStepButton", validate: !!e.performSaveData }] : [])));
+  const mixedSaves = [[SAVES, CLOSES], [CLOSES, SAVES]].map((e) => saving(e, "crt.SaveRecordRequest"));
+  check("process page: a Classic template Save that only closes the page in some step becomes a button of its own with the same save, and the template's SaveButton is removed",
+    () => mixedSaves.every((r) => /a button of its own, `CompleteStepButton` with `crt.SaveRecordRequest`; .*hide it in those steps/.test(r.line)
+      && r.elements.join() === "CompleteStepButton:crt.SaveRecordRequest" && /Remove the Freedom template's `SaveButton`/.test(r.plan)
+      && /✅ Done/.test(rowOf(r.md, "→ `CompleteStepButton`")) && /✅ Done/.test(rowOf(r.md, "keeps a completing button and an exit"))),
+    () => mixedSaves.map((r) => [r.line, r.elements, rowOf(r.md, "→ `CompleteStepButton`"), rowOf(r.md, "keeps a completing button and an exit")]));
+  check("process page: a page that keeps the template's SaveButton beside that button is ❌, and one that never saved sends no request",
+    () => /❌ MISSING.*keeps the template's .SaveButton./.test(rowOf(saving([SAVES, CLOSES], "crt.SaveRecordRequest", [TEMPLATE_SAVE]).md, "keeps a completing button and an exit"))
+      && saving([COMPLETES, CLOSES]).elements.join() === "CompleteStepButton:null",
+    () => [rowOf(saving([SAVES, CLOSES], "crt.SaveRecordRequest", [TEMPLATE_SAVE]).md, "keeps a completing button and an exit"), saving([COMPLETES, CLOSES]).elements]);
+  const everySave = saving([SAVES, COMPLETES]);
+  check("process page: a template Save that completes every step stays the template's SaveButton, whatever its `validate`",
+    () => everySave.button.freedom === "SaveButton" && /the template's `SaveButton`; selected as completing only in the steps/.test(everySave.line) && !/Remove the Freedom template's `SaveButton`/.test(everySave.plan),
+    () => everySave.line);
   const closeRunVerify = (request) => rowOf(renderVerify(closeRun, checklistOpts(manifest({}, closePage)),
     { ...built({ cancelRequest: request }), processSteps: [] }).markdown, "[process button] Cancel");
   check("process page: a button that only closes the page but declares another request, or none, must use crt.ClosePageRequest",

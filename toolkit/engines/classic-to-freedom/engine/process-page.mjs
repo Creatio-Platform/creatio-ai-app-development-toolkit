@@ -64,6 +64,7 @@ const FREEDOM_SAVE_BUTTON = "SaveButton";
 const CLASSIC_TEMPLATE_SAVE_BUTTON = "Button-be6148b819154a0791eaee8f1635d859";
 const CLASSIC_TEMPLATE_CLOSE_BUTTON = "Button-3a8ac667899d4aa68021a07eb1c7c49c";
 const FREEDOM_CLOSE_BUTTON = "CloseButton";
+const UNSAVED_DATA_ATTRIBUTE = "HasUnsavedData";
 // The button a Classic save becomes when it never wrote the record: the template's `SaveButton` would write it.
 const COMPLETE_STEP_BUTTON = "CompleteStepButton";
 
@@ -404,12 +405,12 @@ export function processButtonsOf(items, steps = [], resources = {}, methods = []
   const isButton = (i) => i?.itemType === 5 && !i.engineOnlyStub && typeof i.handlers?.click === "string";
   return (items || []).filter(isButton).flatMap((i) => {
     const base = { classic: i.name, freedom: freedomNameOf(i), caption: captionOf(i.caption), tag: i.tag || null, handler: i.handlers.click };
-    if (PROCESS_HANDLERS.has(i.handlers.click)) return [{ ...base, ...behaviourOf(i.handlers.click, i.tag || null, steps) }];
+    if (PROCESS_HANDLERS.has(i.handlers.click)) return [ownButtonOf({ ...base, ...behaviourOf(i.handlers.click, i.tag || null, steps) })];
     const reading = readingFor(i.handlers.click);
     const decided = decisions[i.name];
     if (decided === NOT_USED || !mayEndStep(i, methodCalls, reading)) return [];
-    return [{ ...base, behaviour: decided || PROCESS_BEHAVIOUR.UNKNOWN, source: decided ? "custom-handler-decided" : "custom-handler", perStep: [],
-      ...(reading ? { reading } : {}) }];
+    return [ownButtonOf({ ...base, behaviour: decided || PROCESS_BEHAVIOUR.UNKNOWN, source: decided ? "custom-handler-decided" : "custom-handler", perStep: [],
+      ...(reading ? { reading } : {}) })];
   });
 }
 // Every behaviour a button has across the page and the steps.
@@ -418,6 +419,12 @@ export const completesStep = (behaviour) => DECIDABLE.has(behaviour) && behaviou
 const isCompleting = (b) => [...behavioursOf(b)].some(completesStep);
 const onlyClosesPage = (b) => behavioursOf(b).has(PROCESS_BEHAVIOUR.CLOSE_OPEN) && !isCompleting(b);
 const closesInSomeSteps = (b) => behavioursOf(b).has(PROCESS_BEHAVIOUR.CLOSE_OPEN) && isCompleting(b);
+// The template's `SaveButton` cannot be hidden in the steps it does not end: the runtime shows it on every page a step
+// opens. A button of the page's own with the same save takes its place there (`replacesSave`).
+const ownButtonOf = (b) => (b.freedom === FREEDOM_SAVE_BUTTON && closesInSomeSteps(b)
+  ? { ...b, freedom: COMPLETE_STEP_BUTTON, replacesSave: true, recordSave: behavioursOf(b).has(PROCESS_BEHAVIOUR.COMPLETE_SAVE) } : b);
+// The template's `CloseButton` closes the page, and it is hidden once the user has changed a field.
+const isCompletingClose = (b) => b.freedom === FREEDOM_CLOSE_BUTTON && isCompleting(b);
 
 // The records a page on a process template loads (its `dataModels`). Classic reads them only on a page that names no
 // object, and a parent's model wins over the page's own.
@@ -531,7 +538,7 @@ export function processButtonMap(info) {
     if (b.behaviour === PROCESS_BEHAVIOUR.UNKNOWN || b.added) continue;
     const request = buttonRequestOf(b);
     const behaviour = closesInSomeSteps(b) ? [...behavioursOf(b)].find(completesStep) : b.behaviour;
-    const entry = { classic: b.classic, name: b.item && b.freedom !== FREEDOM_SAVE_BUTTON ? b.freedom : b.classic, captionKey: b.captionKey ?? null, handler: b.handler,
+    const entry = { classic: b.classic, name: b.replacesSave || (b.item && b.freedom !== FREEDOM_SAVE_BUTTON) ? b.freedom : b.classic, captionKey: b.captionKey ?? null, handler: b.handler,
       behaviour, request, reuse: !!b.item && b.freedom === FREEDOM_SAVE_BUTTON };
     const owner = b.item || b.classic;
     out.set(owner, [...(out.get(owner) || []), entry]);
@@ -611,10 +618,18 @@ const buttonSourceText = (s) => SOURCE_TEXT[s] || s;
 export const expectedValidate = (behaviour) => behaviour === PROCESS_BEHAVIOUR.COMPLETE_SAVE || behaviour === PROCESS_BEHAVIOUR.COMPLETE_RETURN;
 // The parameters a button fills before it completes: `Result` = `TransferToSale`, `LeadOwnerId` (computed).
 const setsText = (sets, esc) => sets.map((x) => code(esc(x.name)) + (x.value === null ? " (computed)" : ` = ${code(esc(String(x.value)))}`)).join(", ");
+// The button itself: the template's save button, or one with what its click sends.
+function buttonShape(b, name) {
+  if (b.freedom === FREEDOM_SAVE_BUTTON) return "the template's `SaveButton`";
+  if (isCompletingClose(b)) return `the template's ${name}, changed: remove its ${code(CLOSE_PAGE_REQUEST)}, so that it has no \`clicked\` request, and replace its \`visible\`, which hides it once a field is changed`;
+  const own = b.replacesSave ? "a button of its own, " : "";
+  return `${own}${name} with ${b.recordSave ? code(SAVE_RECORD_REQUEST) : "no `clicked` request"}`;
+}
 function perStepMappingText(b, name) {
-  const mapping = `${name} with no \`clicked\` request; selected as completing only in the steps whose \`Buttons\` complete it, each with its own \`validate\``;
+  const mapping = `${buttonShape(b, name)}; selected as completing only in the steps whose \`Buttons\` complete it, each with its own \`validate\``;
   if (!closesInSomeSteps(b)) return mapping;
-  return `${mapping}; ⚠ in the other steps a separate button closes the page: the page's exit (\`BackButton\` / \`CloseButton\` with ${code(CLOSE_PAGE_REQUEST)}). ${name} does nothing there, so hide it in those steps by a page parameter the process sets`;
+  const exit = isCompletingClose(b) ? "`BackButton`" : "`BackButton` / `CloseButton`";
+  return `${mapping}; ⚠ in the other steps a separate button closes the page: the page's exit (${exit} with ${code(CLOSE_PAGE_REQUEST)}). ${name} does nothing there, so hide it in those steps by a page parameter the process sets`;
 }
 function fillsText(sets, esc) {
   const parameters = sets.filter((x) => !x.column), columns = sets.filter((x) => x.column);
@@ -665,8 +680,7 @@ function routedMappingText(b, name) {
   if (b.behaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN)
     return `${name} with ${code(CLOSE_PAGE_REQUEST)}; NOT selected as completing in the process element`;
   const validate = expectedValidate(b.behaviour) ? "true" : "false";
-  const shape = b.freedom === FREEDOM_SAVE_BUTTON ? "the template's `SaveButton`" : `${name} with no \`clicked\` request`;
-  return `${shape}; selected as completing in the process element, \`validate: ${validate}\``;
+  return `${buttonShape(b, name)}; selected as completing in the process element, \`validate: ${validate}\``;
 }
 // A step's re-point verdict for the plan: what the build does with it.
 function stepCall(s, esc) {
@@ -733,8 +747,10 @@ function processPageIntro(info, esc) {
   return `${page} ${how}: ${opens} It shows a record of ${code(esc(info.object))}, so the object and its data source stay, and the step passes the record into the data source's parameter${carrierNote(info, esc)}. ${keeps}`;
 }
 // The runtime shows a button named `SaveButton` on every page a step opens. Where no planned button is that button, it
-// would save a record Classic did not save, and the step would keep waiting.
-const dropsSaveButton = (info) => info.kind === PROCESS_KIND.MIXIN && !info.buttons.some((b) => b.freedom === FREEDOM_SAVE_BUTTON);
+// would save a record Classic did not save, and the step would keep waiting. The same holds where a button of the page's
+// own replaces it.
+const dropsSaveButton = (info) => (info.kind === PROCESS_KIND.MIXIN && !info.buttons.some((b) => b.freedom === FREEDOM_SAVE_BUTTON))
+  || info.buttons.some((b) => b.replacesSave);
 
 // The plan's `### Process page` section: the buttons, their Classic behaviour and Freedom mapping, the rule that
 // keeps a way out, and the process steps the page must be re-pointed in.
@@ -870,6 +886,8 @@ function resolveProcessButtonVk(vk, ctx, helpers) {
   const request = requestOf(op);
   const pageVerdict = buttonRequestVerdict(vk, request, name, esc);
   if (pageVerdict) return pageVerdict;
+  if (isCompletingClose(vk) && op.visibleWhen?.includes(UNSAVED_DATA_ATTRIBUTE))
+    return [MISSING, `${name} completes the step but keeps the template's \`visible\` (${code(esc(op.visibleWhen))}): it is hidden once the user has changed a field — replace it`, "missing"];
   const steps = builtSteps(ctx);
   const wrong = steps.map((s) => stepSelectionProblem(vk, s, esc)).filter(Boolean);
   if (wrong.length) return [MISSING, wrong.join("; "), "missing"];

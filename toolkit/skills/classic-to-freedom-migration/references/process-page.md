@@ -57,6 +57,13 @@ mixin or the method that ends the step.
   closes the page with `crt.ClosePageRequest`. Hide the completing button in the other steps by a page parameter the
   process sets, because it does nothing there.
 
+  Two template buttons need more:
+  - A Classic template Close that ends a step stays `CloseButton`. Remove its `crt.ClosePageRequest`, and replace its
+    `visible`, which hides it once the user has changed a field. `BackButton` is then the exit.
+  - A Classic template Save that only closes the page in some step becomes `CompleteStepButton`, with
+    `crt.SaveRecordRequest` when Classic saved. Remove the template's `SaveButton`: the runtime shows it on every page a
+    step opens, so it cannot be hidden.
+
   Never put `crt.ClosePageRequest` on a button that completes a step. Once the user has changed a field, it asks about
   unsaved changes instead of completing the step at once. `--verify` reports such a button as ❌.
 

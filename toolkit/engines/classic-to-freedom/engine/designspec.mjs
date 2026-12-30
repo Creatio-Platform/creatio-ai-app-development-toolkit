@@ -6807,7 +6807,7 @@ function pushWalkNode(node, out) {
   const props = { ...node.values, ...node };
   const readonly = props.readonly === true || props.readOnly === true;
   out.push({ name: node.name, type: node.type, ...(cols ? { columns: cols } : {}), ...(bound ? { items: bound } : {}), ...(attr ? { bound: attr } : {}),
-    ...(caption ? { caption } : {}), ...(request ? { request } : {}), ...(sendsRequestList(node) ? { requestList: true } : {}), ...(node.visible === false ? { visible: false } : {}), ...(readonly ? { readonly } : {}), ...gridRowSettings(props) });
+    ...(caption ? { caption } : {}), ...(request ? { request } : {}), ...(sendsRequestList(node) ? { requestList: true } : {}), ...(node.visible === false ? { visible: false } : {}), ...(typeof node.visible === "string" ? { visibleWhen: node.visible } : {}), ...(readonly ? { readonly } : {}), ...gridRowSettings(props) });
 }
 function walkViewConfig(node, out = []) {
   if (Array.isArray(node)) { for (const n of node) { walkViewConfig(n, out); } return out; }
