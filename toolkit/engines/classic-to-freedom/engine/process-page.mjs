@@ -426,7 +426,11 @@ const closesInSomeSteps = (b) => behavioursOf(b).has(PROCESS_BEHAVIOUR.CLOSE_OPE
 function ownButtonOf(b, taken) {
   if (b.freedom !== FREEDOM_SAVE_BUTTON || !closesInSomeSteps(b)) return b;
   let freedom = COMPLETE_STEP_BUTTON;
-  for (let n = 2; taken.has(freedom); n++) freedom = COMPLETE_STEP_BUTTON + n;
+  let n = 1;
+  while (taken.has(freedom)) {
+    n += 1;
+    freedom = COMPLETE_STEP_BUTTON + n;
+  }
   taken.add(freedom);
   return { ...b, freedom, replacesSave: true, sendsSave: behavioursOf(b).has(PROCESS_BEHAVIOUR.COMPLETE_SAVE) };
 }
@@ -624,8 +628,9 @@ const SOURCE_TEXT = {
   "code-decided": "the user's decision (`processPage.handlers`)",
   "user-button": "the user's answer: no Classic button leads to this code (`processPage.completions`)",
 };
+const stepBehaviourText = (p, esc) => `${code(esc(p.element || "?"))} of ${code(esc(p.process || "?"))}: ${BEHAVIOUR_TEXT[p.behaviour]}`;
 function behaviourText(b, esc) {
-  if (behavioursOf(b).size > 1) return `differs by step — ${b.perStep.map((p) => `${code(esc(p.element || "?"))} of ${code(esc(p.process || "?"))}: ${BEHAVIOUR_TEXT[p.behaviour]}`).join("; ")}`;
+  if (behavioursOf(b).size > 1) return `differs by step — ${b.perStep.map((p) => stepBehaviourText(p, esc)).join("; ")}`;
   if (b.recordSave) return "validates, saves the record, completes the step";
   if (b.behaviour === PROCESS_BEHAVIOUR.UNKNOWN && b.source === "code") return b.truncated ? `⚠ may end the step; ${TOO_LONG}` : "⚠ ends the step in more than one way";
   return BEHAVIOUR_TEXT[b.behaviour] || b.behaviour;
@@ -856,23 +861,27 @@ function buttonRequestVerdict(vk, requests, name, esc) {
   return completingRequestVerdict(vk, requests, name, esc);
 }
 const declaredText = (requests, esc) => (requests.length ? codeList(requests, esc) : "no request");
-function completingRequestVerdict(vk, requests, name, esc) {
+const completingRequestVerdict = (vk, requests, name, esc) => (vk.sets?.length ? ownRequestVerdict : saveRequestVerdict)(vk, requests, name, esc)
+  || closeRequestVerdict(vk, requests, name, esc);
+// A button that sets nothing: it sends the save Classic made and no other request the process designer refuses.
+function saveRequestVerdict(vk, requests, name, esc) {
   const declared = declaredText(requests, esc);
-  const own = vk.sets?.length ? ownRequestVerdict(vk, requests, name, esc) : null;
-  if (own) return own;
-  if (!vk.sets?.length && (vk.recordSave || vk.sendsSave) && !requests.includes(SAVE_RECORD_REQUEST))
+  if ((vk.recordSave || vk.sendsSave) && !requests.includes(SAVE_RECORD_REQUEST))
     return [MISSING, `${name} declares ${declared}; Classic saved ${vk.recordSave ? "the record " : ""}before it completed the step — send ${code(SAVE_RECORD_REQUEST)}`, "missing"];
-  if (!vk.sets?.length && RETURNS_ONLY.has(vk.behaviour) && requests.includes(SAVE_RECORD_REQUEST))
+  if (RETURNS_ONLY.has(vk.behaviour) && requests.includes(SAVE_RECORD_REQUEST))
     return [MISSING, `${name} declares ${declared}, which writes the record; Classic returned the page parameters and never saved it`, "missing"];
-  if (requests.includes(CLOSE_PAGE_REQUEST)) {
-    const other = closesInSomeSteps(vk) ? "; in the steps where Classic only closed the page, the page's exit button closes it" : "";
-    const instead = vk.sets?.length ? "send a request of its own that sets the values" : "declare no request";
-    return [MISSING, `${name} completes the step but declares ${declared}: once the user has changed a field, it asks about unsaved changes instead of completing the step at once — ${requests.length > 1 ? `remove ${code(CLOSE_PAGE_REQUEST)}` : instead}${other}`, "missing"];
-  }
   // A request the process designer does not accept leaves the step with no completing candidate for this button.
-  if (!vk.sets?.length && requests.length && !requests.some((r) => COMPLETING_REQUESTS.includes(r)))
+  if (requests.length && !requests.includes(CLOSE_PAGE_REQUEST) && !requests.some((r) => COMPLETING_REQUESTS.includes(r)))
     return [MISSING, `${name} declares ${declared}, which the process designer does not accept on a completing button — declare no request`, "missing"];
   return null;
+}
+function closeRequestVerdict(vk, requests, name, esc) {
+  if (!requests.includes(CLOSE_PAGE_REQUEST)) return null;
+  const other = closesInSomeSteps(vk) ? "; in the steps where Classic only closed the page, the page's exit button closes it" : "";
+  let instead = "declare no request";
+  if (vk.sets?.length) instead = "send a request of its own that sets the values";
+  if (requests.length > 1) instead = `remove ${code(CLOSE_PAGE_REQUEST)}`;
+  return [MISSING, `${name} completes the step but declares ${declaredText(requests, esc)}: once the user has changed a field, it asks about unsaved changes instead of completing the step at once — ${instead}${other}`, "missing"];
 }
 const RETURNS_ONLY = new Set([PROCESS_BEHAVIOUR.COMPLETE_RETURN, PROCESS_BEHAVIOUR.COMPLETE_RETURN_UNCHECKED]);
 // A button that fills page parameters needs a request of the page's own for it: the runtime appends the completion after
@@ -919,8 +928,9 @@ function resolveProcessButtonVk(vk, ctx, helpers) {
   const wrong = steps.map((s) => stepSelectionProblem(vk, s, esc)).filter(Boolean);
   if (wrong.length) return [MISSING, wrong.join("; "), "missing"];
   // Every step selects it as it should, and yet the user can press it where Classic only closed the page.
-  if (!op.visibleWhen && steps.some((s) => stepBehaviour(vk, s) === PROCESS_BEHAVIOUR.CLOSE_OPEN) && closesInSomeSteps(vk))
-    return [VERIFY, `${name} is shown in every step, and in ${codeList(steps.filter((s) => stepBehaviour(vk, s) === PROCESS_BEHAVIOUR.CLOSE_OPEN).map((s) => s.element), esc)} it ${vk.sendsSave ? "saves and leaves the step waiting" : "does nothing"} — bind its \`visible\` to a page parameter the process sets`, "unverified"];
+  const closing = closesInSomeSteps(vk) ? steps.filter((s) => stepBehaviour(vk, s) === PROCESS_BEHAVIOUR.CLOSE_OPEN) : [];
+  if (!op.visibleWhen && closing.length)
+    return [VERIFY, `${name} is shown in every step, and in ${codeList(closing.map((s) => s.element), esc)} it ${vk.sendsSave ? "saves and leaves the step waiting" : "does nothing"} — bind its \`visible\` to a page parameter the process sets`, "unverified"];
   const stepNote = steps.length ? `, selected as each step's element says in ${steps.length} re-pointed step(s)` : "";
   const declared = ` with ${declaredText(requests, esc)}`;
   return [DONE, `${name} on the page${declared}${stepNote}`, "ok"];
