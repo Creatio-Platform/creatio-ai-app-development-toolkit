@@ -727,12 +727,12 @@ function createContainers(ctx) {
     accounted.add(tab);
     let parentName;
     if (templateOwned) {
-      // F9×F3: a BASE-TEMPLATE tab (e.g. ESNTab) is provided by the Freedom counterpart template —
-      // synthesizing a fresh tab here would duplicate/conflict with it. Route the field to the
-      // EXISTING tab and flag placement; never emit a new tab/grid for a template-owned tab.
+      // F9×F3: a BASE-TEMPLATE tab (e.g. ESNTab) has its own equivalent on the Freedom page: a tab the chosen
+      // template ships, or the one the plan builds for its widget. Synthesizing a fresh tab here would duplicate
+      // it. Route the field to that tab and flag placement; never emit a new tab/grid for a template-owned tab.
       parentName = tab;
       nd.push({ kind: "base-tab-placement", item: tab,
-        reason: `payload field(s) target base-template tab '${tab}' — place into the Freedom template's existing equivalent (do NOT create a new tab); confirm the target container` });
+        reason: `payload field(s) target base-template tab '${tab}' — place into its equivalent on the Freedom page (do NOT create a second tab for it); confirm the target container` });
     } else {
       // client-owned tab: the page defines it, so we build it. Its grid holds the routed fields.
       parentName = tabGridName(tab);
@@ -3243,8 +3243,8 @@ function mapWidgets(eff, opts = {}) {
   // Emit ONE widget def (gate on evidence, dedup, split chrome vs real, build the decision). Own fn for Sonar CC 15.
   const emitOneWidget = (w, classic, base, classicEvident) => {
     if (seenWidget.has(w.widget)) return;
-    // GATE: a base-chrome widget emits only with real evidence it belongs to THIS page. DCM never lives in the
-    // page body on a case-driven page, so it also accepts the resolved on-stand signal.
+    // GATE: a base-chrome widget emits with real evidence it belongs to THIS page, or when its row says the base page
+    // shows it by default. DCM never lives in the page body on a case-driven page, so it accepts the on-stand signal.
     if (w.signal === "dcm") { if (!dcmPresent && !classicEvident) return; }
     else if (!emitsOnPage(w, classic, classicEvident)) return;
     seenWidget.add(w.widget);
