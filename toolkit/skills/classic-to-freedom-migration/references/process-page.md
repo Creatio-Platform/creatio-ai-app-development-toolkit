@@ -289,3 +289,59 @@ that page, planned with the process-page profile above) or `"keep-classic"`. Unt
 `[process user task]` row reads ⚠ *decide with the user*. A page to migrate keeps the row open until its own run is
 done and `<migration-folder>/process.json` records it as `"processPagesMigrated": [{ "page": "<Classic page>",
 "freedomPage": "<Freedom page>" }]`.
+
+### Returning from the process page
+
+The process page opens over the page that started it. When the user completes or closes it, the platform shows the
+kept page again and sends `crt.HandleViewModelResumeRequest`, but it does not read the data. The page still shows the
+values from before the process, so a check on `$context` lets an approved contract be approved again. A reload
+right after `crt.RunBusinessProcessRequest` does not help: that request returns when the process page opens, not when
+it is closed. So every page that starts a process with a user-task page does the following:
+
+1. **Read the checked values from the database.** The plan names the values the Classic start code checks. Load them
+   by the record's id right before the start, and refuse on the loaded value, not on the page's.
+2. **Start with `saveAtProcessStart: true`** on a record page, because the reload drops edits that are not saved. Set a page
+   attribute that says a process was started, before the request; clear it when the start fails.
+3. **Reload in a `crt.HandleViewModelResumeRequest` handler.** Call `next` first: the page loads nothing while it is
+   paused. The request also comes on the first open and after any other page, so reload only when the attribute is set.
+
+```js
+// the start, in the page's client module
+const model = await sdk.Model.create("MbContract");
+const [record] = await model.load({
+	attributes: ["MbApproved"],
+	parameters: [{type: sdk.ModelParameterType.PrimaryColumnValue, value: await $context.Id}]
+});
+if (!record || record.MbApproved) { /* show the Classic message */ return; }
+await $context.set("UsrProcessStarted", true);
+// … send crt.RunBusinessProcessRequest with saveAtProcessStart: true; on failure set UsrProcessStarted to false
+
+// the handler of crt.HandleViewModelResumeRequest, after `await next?.handle(request)`
+if (await $context.UsrProcessStarted) {
+	await $context.set("UsrProcessStarted", false);
+	await sdk.HandlerChainService.instance.process({
+		type: "crt.LoadDataRequest", refreshDataConfig: {mode: "RefreshAll"}, $context, scopes: [...request.scopes]
+	});
+}
+```
+
+A button that sends `crt.RunBusinessProcessRequest` from the view config keeps these steps in the page's own handler of that
+request, before `next`. Never reload the browser page.
+
+**The stand check goes through the button.** Opening the process step directly does not show a stale page. On a test
+record (ask the user first: the process changes it), press the button, complete the process page, look at the page behind it
+without reloading, and press the button again. Record it in `<migration-folder>/process.json`:
+
+```json
+"processStartCheck": [{ "page": "main", "process": "MbApproveContractProcess", "outcome": "completed",
+                        "pageData": "updated", "secondStart": "refused" }]
+```
+
+`page` is the page key (`main` when left out), `pageData` is `updated` or `stale`, `secondStart` is `refused`, `started`, or
+`not applicable` when completing the process does not change what Classic checks.
+
+| Row | ✅ when |
+| --- | --- |
+| `[process start] the page reads its data again …` | a `crt.HandleViewModelResumeRequest` handler sends `crt.LoadDataRequest`, itself or through the page's modules, and the start saves the record or the handler looks at `HasUnsavedData` |
+| `[process start] the start reads … from the database …` | the code that starts the process loads one of the named values from the database |
+| `[process start] stand check …` | the record says completed, `updated`, and `refused` when Classic checks a value; `stale` or `started` is ❌ |

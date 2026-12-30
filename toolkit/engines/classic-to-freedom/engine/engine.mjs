@@ -1,6 +1,7 @@
 // Merge engine. Pure Node module, no Creatio/stand dependency.
 // Parses classic ClientUnitSchema schema bodies and merges N schemas (base->top)
 // into one effective page model + provenance.
+import { startGuardsOf } from "./start-guards.mjs";
 import { MAX_WALK_DEPTH, MAX_WALK_NODES, childNodesOf, getAcornParse, isFnNode, parseDefineModule, staticPropKey, walkAstBounded } from "../../_page-quality/engine/ast.mjs";
 export { __setVendorIntegrityForTest, childNodesOf, endLineOf, getAcornParse, isFnNode, isFunction, lineOf, parseDefineModule, parseJsExpression, staticPropKey, stringSlots, walkAstBounded } from "../../_page-quality/engine/ast.mjs";
 
@@ -137,6 +138,11 @@ function launchOf(config) {
 const isFunctionNode = (n) => n?.type === "FunctionExpression" || n?.type === "ArrowFunctionExpression";
 const isCallNode = (n) => n.type === "CallExpression" || n.type === "NewExpression";
 const isMethodNode = (n) => (n.type === "Property" || n.type === "MethodDefinition") && isFunctionNode(n.value);
+// The launch a node makes, null when it makes none.
+function launchAt(node) {
+  const config = isCallNode(node) ? launchConfig(node) : null;
+  return config === null ? null : launchOf(config);
+}
 // The AST nodes directly under `node`.
 const childNodes = (node) => Object.values(node).flat().filter((c) => c && typeof c.type === "string");
 // Every launch of the parsed body in source order, with the method it is in: the nearest enclosing property or method
@@ -146,8 +152,8 @@ function astLaunches(ast) {
   const stack = [{ node: ast, method: null }];
   while (stack.length) {
     const { node, method } = stack.pop();
-    const config = isCallNode(node) ? launchConfig(node) : null;
-    if (config !== null) found.push({ at: node.start, method, ...launchOf(config) });
+    const launch = launchAt(node);
+    if (launch) found.push({ at: node.start, method, ...launch });
     const inner = isMethodNode(node) ? keyName(node.key) ?? method : method;
     for (const c of childNodes(node)) stack.push({ node: c, method: inner });
   }
@@ -159,17 +165,20 @@ function astLaunches(ast) {
 // The site is named by the method the call is in (`method mbStart`), or by its place among the launches (`call 2`)
 // outside any method. So a page that also starts a named process still reports its runtime calls, and two runtime
 // calls on one page are two sites. A body that does not parse has each launch it mentions as a runtime site.
+// `guards`: the attributes the code checks before each launch (start-guards.mjs); none for a body that does not parse.
 function processLaunchCalls(src) {
   let launches;
+  let guards = [];
   try {
     const ast = getAcornParse()(src, { ecmaVersion: "latest", sourceType: "script", allowReturnOutsideFunction: true });
     launches = astLaunches(ast);
+    guards = startGuardsOf(ast, launchAt);
   } catch {
     launches = [...src.matchAll(PROCESS_LAUNCH_MENTION)]
       .filter((m) => !/\bfunction\s+$/.test(src.slice(Math.max(0, m.index - 12), m.index)))
       .map(() => ({ method: null, names: [], runtime: true }));
   }
-  return launches.map(({ method, names, runtime }, i) => ({ names, runtime, site: method ? `method ${method}` : `call ${i + 1}` }));
+  return { guards, calls: launches.map(({ method, names, runtime }, i) => ({ names, runtime, site: method ? `method ${method}` : `call ${i + 1}` })) };
 }
 
 // Build the parse RESULT from the extracted schema object `s` (+ text-scanned signals from `src`).
@@ -230,9 +239,9 @@ function buildSchemaResult(pkg, src, parseError, s, amdDeps) {
       // `names`: the processes the launch calls name (the run-process decision, the section line and the
       // started-process list read only these); a body that starts a process through another API names what it quotes.
       // `runtime`: the sites of the calls whose target stays unresolved.
-      const calls = processLaunchCalls(src);
+      const { calls, guards } = processLaunchCalls(src);
       const names = calls.length ? [...new Set(calls.flatMap((c) => c.names))] : processNameLiterals(src);
-      return { names, runtime: calls.filter((c) => c.runtime).map((c) => c.site) };
+      return { names, runtime: calls.filter((c) => c.runtime).map((c) => c.site), guards };
     })(),
     // ---- SECTION-schema signals (meaningful for *Section schemas; empty/null for pages) ----
     // add-record mini page: whether the section adds records via a quick-add MINI PAGE (and which one),
@@ -2828,6 +2837,7 @@ export function mergeHierarchy(schemas /* base->top */, opts = {}) {
   const processLaunch = schemas.some(l => l.processLaunch);
   const processNames = [...new Set(schemas.flatMap(l => l.processLaunch?.names || []))].sort(byLocale);
   const processRuntimeLaunches = schemas.flatMap(l => l.processLaunch?.runtime || []);
+  const processStartGuards = schemas.flatMap(l => l.processLaunch?.guards || []);
   // referenced UI modules the SCHEMA's own schemas pull in via define() (not the base template) — their
   // rendered UI is outside the page-schema migration unit; the mapper flags them (referenced-module).
   const referencedModules = [...new Set(schemas.flatMap(l => l.refModules || []))].sort(byLocale);
@@ -2923,7 +2933,7 @@ export function mergeHierarchy(schemas /* base->top */, opts = {}) {
     noParentTemplate: opts.noParentTemplate === true,
     features, // feature toggles gating runtime visibility (the rendered page shows one feature-state)
     cardActionHints, // custom card actions found in getActions bodies (imperative — surfaced for review)
-    processLaunch, processNames, processRuntimeLaunches, // #8c — the page launches a business process (a "Run process" action)
+    processLaunch, processNames, processRuntimeLaunches, processStartGuards, // #8c — the page launches a business process (a "Run process" action)
     referencedModules, // custom UI-rendering modules pulled via define() deps — outside the migration unit
   };
 }

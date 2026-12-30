@@ -2344,6 +2344,7 @@ function analyzeSectionChain(sectionSchemas, resolvedListColumns = null, listCol
     processLaunch: sectionSchemas.some((l) => l.processLaunch),
     processNames: [...new Set(sectionSchemas.flatMap((l) => l.processLaunch?.names || []))],
     processRuntimeLaunches: sectionSchemas.flatMap((l) => l.processLaunch?.runtime || []),
+    processStartGuards: sectionSchemas.flatMap((l) => l.processLaunch?.guards || []),
   };
 }
 
@@ -3660,11 +3661,18 @@ function processRecordOf(manifest, opts, processPage) {
   const processPageBlockers = recorded && !processPage ? processStepsIssues(manifest) : processPageBlockersOf(processPage);
   return { processPageBlockers, classicProcessSteps: recorded ? classicStepsOf(manifest) : [] };
 }
+// The start guards reduced to the record's own columns, when the manifest lists them: an attribute that is no column is
+// page state, which the database does not hold.
+function columnGuards(guards, manifest) {
+  const columns = Object.keys(manifest.entityColumns || {});
+  if (!columns.length) return guards || [];
+  return (guards || []).map((g) => ({ ...g, attributes: g.attributes.filter((a) => columns.includes(a)) }));
+}
 // The processes each page of the run starts: this page's own, then every folded sub-page's (child, typed, mini), so the
 // root run sees the whole tree.
-function processStartsOf(schemas, eff, folded) {
+function processStartsOf(schemas, eff, folded, manifest) {
   const own = { from: `page ${schemas.at(-1)?.moduleName || "?"}`, launch: !!eff.processLaunch, names: eff.processNames,
-    runtime: eff.processRuntimeLaunches || [] };
+    runtime: eff.processRuntimeLaunches || [], guards: columnGuards(eff.processStartGuards, manifest) };
   return [own, ...folded.flatMap((f) => f.processStarts || [])];
 }
 // The processes the run's pages and its section start (launched-processes.mjs): the root run follows them for the
@@ -3672,7 +3680,9 @@ function processStartsOf(schemas, eff, folded) {
 function launchedProcessesOfRun(manifest, opts, processStarts, section) {
   if (isNestedFold(opts)) return null;
   const sectionStart = { from: "section", launch: !!section?.processLaunch, names: section?.processNames,
-    runtime: section?.processRuntimeLaunches || [] };
+    runtime: section?.processRuntimeLaunches || [],
+    // Without the column list a section's checks cannot be told from its grid state (the active row, the selection).
+    guards: manifest.entityColumns ? columnGuards(section?.processStartGuards, manifest) : [] };
   return launchedProcessesInfo({ sources: [...processStarts, sectionStart], manifest });
 }
 // A process page is opened by its process step: it has no section, so no add-record mini page is folded for it.
@@ -4107,7 +4117,7 @@ export function runMigration(manifest, opts = {}) {
   Object.assign(out, processRecordOf(manifest, opts, processPage));
   out.processCompletionBlockers = processPage?.completionIssues || [];
   out.processListBlockers = out.processPage?.listIssues || [];
-  out.processStarts = processStartsOf(schemas, eff, folded);
+  out.processStarts = processStartsOf(schemas, eff, folded, manifest);
   out.launchedProcesses = launchedProcessesOfRun(manifest, opts, out.processStarts, section);
   out.launchedProcessesBlockers = processPageBlockersOf(out.launchedProcesses);
   out.openEditPage = openEditPageOfRun(manifest, opts, out.entity);

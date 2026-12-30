@@ -11,6 +11,7 @@
 // `describe-business-process` returned in `manifest.launchedProcesses`.
 
 import { isStr, plainObject, code, MISSING, VERIFY, DONE } from "./process-page.mjs";
+import { processReturnPlanLines, returningStarts } from "./process-return.mjs";
 
 export const LAUNCHED_DECISION = Object.freeze({ MIGRATE: "migrate", KEEP_CLASSIC: "keep-classic", PENDING: "pending" });
 const DECIDED = new Set([LAUNCHED_DECISION.MIGRATE, LAUNCHED_DECISION.KEEP_CLASSIC]);
@@ -120,7 +121,7 @@ function runtimeSiteIds({ from, launch, names, runtime }) {
 // starts a process named at runtime when one of its calls does, or when it launches and names none: a named start on
 // the same page never hides it, and each runtime site is its own open item.
 export function launchedProcessesInfo({ sources, manifest }) {
-  const facts = sources.map((s) => ({ from: s.from, launch: !!s.launch, names: s.names || [], runtime: Array.isArray(s.runtime) ? s.runtime : [] }));
+  const facts = sources.map((s) => ({ from: s.from, launch: !!s.launch, names: s.names || [], runtime: Array.isArray(s.runtime) ? s.runtime : [], guards: s.guards || [] }));
   const launched = launchedOf(facts);
   const unnamedFrom = facts.flatMap(runtimeSiteIds);
   if (!launched.size && !unnamedFrom.length) return null;
@@ -131,7 +132,11 @@ export function launchedProcessesInfo({ sources, manifest }) {
     ...[...launched].map(([name, from]) => ({ ...(byName.get(name) || { name, unfollowed: true }), from })),
     ...extra.map((p) => ({ ...p, from: [] })),
   ];
-  return { evidence: recorded.evidence, unnamedFrom, processes, issues: issuesOf(launched, unnamedFrom, recorded, extra) };
+  // A recorded process that names no start accounts for a runtime start only when the run has exactly one.
+  const recordedFor = (sites) => recorded.processes.filter((p) => p.startedFrom.some((s) => sites.includes(s))
+    || (sites.length > 0 && unnamedFrom.length === 1 && !p.startedFrom.length && !launched.has(p.name)));
+  const starts = returningStarts(facts, { byName, siteIds: runtimeSiteIds, recordedFor });
+  return { evidence: recorded.evidence, unnamedFrom, processes, starts, issues: issuesOf(launched, unnamedFrom, recorded, extra) };
 }
 
 // The Classic user-task pages the plan decides on.
@@ -170,7 +175,7 @@ export function launchedProcessesPlanLines(info, esc) {
     "| Process | Step | User-task page | UI | Decision |",
     "| --- | --- | --- | --- | --- |",
     ...info.processes.flatMap((p) => processLines(p, esc)),
-    ""];
+    "", ...processReturnPlanLines(info.starts, esc)];
 }
 
 // The processes the code starts, as the `Connected processes` signal line names them: `ProcessInModules` lists the

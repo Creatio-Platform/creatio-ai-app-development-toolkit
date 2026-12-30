@@ -739,7 +739,9 @@ step of each mode, and write both into `process.json` as `openEditPage` (`./open
 
 **A page that starts a business process** (the plan has a `### Processes this page starts` section): each Classic
 user-task page the user chose to migrate is its own migration run with the process-page profile. When it is done,
-add it to `processPagesMigrated` in `process.json` (`./process-page.md` → *Processes a migrated page starts*).
+add it to `processPagesMigrated` in `process.json` (`./process-page.md` → *Processes a migrated page starts*). The
+`[process start]` rows need a stand check that starts the process from its button, recorded as `processStartCheck` in
+the same file (→ *Returning from the process page*).
 
 **A page that imports a custom client module** (its `define()` deps name a module the build created, such as
 `UsrX_FormPageModule`): the read-back files its source as `reads/modules/<module>.js` (see *The read plan first*), and
