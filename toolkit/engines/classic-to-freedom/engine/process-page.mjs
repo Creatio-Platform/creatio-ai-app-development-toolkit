@@ -52,7 +52,8 @@ const PROCESS_HANDLERS = new Set(["onSaveButtonClick", "onCancelProcessElementCl
 const PROCESS_API = ["cancelProcessElement", "completeExecution", "acceptProcessElement", "completeProcessElementWithVerification",
   "onProcessActionButtonClick", "onCancelProcessElementClick", "onSaveButtonClick"];
 const PROCESS_BUTTONS_CONTAINER = "ProcessActionButtons";
-// The requests the process designer accepts on a completing button, besides declaring none.
+// The requests the process designer accepts on a completing button, besides declaring none. It accepts the close request
+// too, but `buttonRequestVerdict` does not: closing the page asks about unsaved changes before the step can complete.
 export const CLOSE_PAGE_REQUEST = "crt.ClosePageRequest";
 export const SAVE_RECORD_REQUEST = "crt.SaveRecordRequest";
 const COMPLETING_REQUESTS = Object.freeze([SAVE_RECORD_REQUEST, CLOSE_PAGE_REQUEST, "crt.CancelRecordChangesRequest"]);
@@ -415,6 +416,8 @@ export function processButtonsOf(items, steps = [], resources = {}, methods = []
 const behavioursOf = (b) => new Set([b.behaviour, ...(b.perStep || []).map((p) => p.behaviour)]);
 export const completesStep = (behaviour) => DECIDABLE.has(behaviour) && behaviour !== PROCESS_BEHAVIOUR.CLOSE_OPEN;
 const isCompleting = (b) => [...behavioursOf(b)].some(completesStep);
+const onlyClosesPage = (b) => behavioursOf(b).has(PROCESS_BEHAVIOUR.CLOSE_OPEN) && !isCompleting(b);
+const closesInSomeSteps = (b) => behavioursOf(b).has(PROCESS_BEHAVIOUR.CLOSE_OPEN) && isCompleting(b);
 
 // The records a page on a process template loads (its `dataModels`). Classic reads them only on a page that names no
 // object, and a parent's model wins over the page's own.
@@ -515,8 +518,10 @@ export function processPageInfo({ template, kind = template ? PROCESS_KIND.TEMPL
 // until a decision says otherwise; a decided one is built like a routed button (the plan names the handler whose other
 // work must move).
 export const BUTTON_REQUEST = Object.freeze({ NONE: "none", CLOSE: "close", SAVE: "save", OWN: "own" });
+// A button that completes some steps and only closes the page in others is built as the completing one: the page's exit
+// (`BackButton` / `CloseButton`) closes the page in the others.
 function buttonRequestOf(b) {
-  if (behavioursOf(b).has(PROCESS_BEHAVIOUR.CLOSE_OPEN)) return BUTTON_REQUEST.CLOSE;
+  if (onlyClosesPage(b)) return BUTTON_REQUEST.CLOSE;
   if (b.sets?.length) return BUTTON_REQUEST.OWN;
   return b.recordSave ? BUTTON_REQUEST.SAVE : BUTTON_REQUEST.NONE;
 }
@@ -525,7 +530,7 @@ export function processButtonMap(info) {
   for (const b of info?.buttons || []) {
     if (b.behaviour === PROCESS_BEHAVIOUR.UNKNOWN || b.added) continue;
     const request = buttonRequestOf(b);
-    const behaviour = request === BUTTON_REQUEST.CLOSE ? PROCESS_BEHAVIOUR.CLOSE_OPEN : b.behaviour;
+    const behaviour = closesInSomeSteps(b) ? [...behavioursOf(b)].find(completesStep) : b.behaviour;
     const entry = { classic: b.classic, name: b.item && b.freedom !== FREEDOM_SAVE_BUTTON ? b.freedom : b.classic, captionKey: b.captionKey ?? null, handler: b.handler,
       behaviour, request, reuse: !!b.item && b.freedom === FREEDOM_SAVE_BUTTON };
     const owner = b.item || b.classic;
@@ -607,8 +612,9 @@ export const expectedValidate = (behaviour) => behaviour === PROCESS_BEHAVIOUR.C
 // The parameters a button fills before it completes: `Result` = `TransferToSale`, `LeadOwnerId` (computed).
 const setsText = (sets, esc) => sets.map((x) => code(esc(x.name)) + (x.value === null ? " (computed)" : ` = ${code(esc(String(x.value)))}`)).join(", ");
 function perStepMappingText(b, name) {
-  const request = behavioursOf(b).has(PROCESS_BEHAVIOUR.CLOSE_OPEN) ? `with ${code(CLOSE_PAGE_REQUEST)}` : "with no `clicked` request";
-  return `${name} ${request}; selected as completing only in the steps whose \`Buttons\` complete it, each with its own \`validate\``;
+  const mapping = `${name} with no \`clicked\` request; selected as completing only in the steps whose \`Buttons\` complete it, each with its own \`validate\``;
+  if (!closesInSomeSteps(b)) return mapping;
+  return `${mapping}; ⚠ in the other steps a separate button closes the page: the page's exit (\`BackButton\` / \`CloseButton\` with ${code(CLOSE_PAGE_REQUEST)}). ${name} does nothing there, so hide it in those steps by a page parameter the process sets`;
 }
 function fillsText(sets, esc) {
   const parameters = sets.filter((x) => !x.column), columns = sets.filter((x) => x.column);
@@ -804,10 +810,10 @@ function pageUnreadable(ctx, what, { absentEntry }) {
   if (ctx.page === false) return [MISSING, "the page is reported as NOT BUILT", "missing"];
   return null;
 }
-// The page side of one button: a button that closes the page in any step needs `crt.ClosePageRequest` (also a valid
-// completing request); one that only completes may declare no request or a request the process designer accepts.
+// The page side of one button: a button that only closes the page needs `crt.ClosePageRequest`; one that completes a step
+// may declare no request or a request the process designer accepts, except that one.
 function buttonRequestVerdict(vk, request, name, esc) {
-  const closes = behavioursOf(vk).has(PROCESS_BEHAVIOUR.CLOSE_OPEN);
+  const closes = onlyClosesPage(vk);
   const declared = request ? code(esc(request)) : "no request";
   if (closes && request !== CLOSE_PAGE_REQUEST) return [VERIFY, `${name} must close the page with ${code(CLOSE_PAGE_REQUEST)} (it declares ${declared})`, "unverified"];
   if (closes) return null;
@@ -816,6 +822,10 @@ function buttonRequestVerdict(vk, request, name, esc) {
     return [MISSING, `${name} declares ${declared}; Classic saved the record before it completed the step — send ${code(SAVE_RECORD_REQUEST)}`, "missing"];
   if (RETURNS_ONLY.has(vk.behaviour) && request === SAVE_RECORD_REQUEST)
     return [MISSING, `${name} declares ${declared}, which writes the record; Classic returned the page parameters and never saved it`, "missing"];
+  if (request === CLOSE_PAGE_REQUEST) {
+    const other = closesInSomeSteps(vk) ? "; in the steps where Classic only closed the page, the page's exit button closes it" : "";
+    return [MISSING, `${name} completes the step but declares ${declared}: once the user has changed a field, it asks about unsaved changes instead of completing the step at once — declare no request${other}`, "missing"];
+  }
   // A request the process designer does not accept leaves the step with no completing candidate for this button.
   if (request && !COMPLETING_REQUESTS.includes(request))
     return [MISSING, `${name} declares ${declared}, which the process designer does not accept on a completing button — declare no request`, "missing"];

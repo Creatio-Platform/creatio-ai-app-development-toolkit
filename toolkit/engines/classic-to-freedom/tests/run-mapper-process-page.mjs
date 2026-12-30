@@ -166,6 +166,9 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
     () => { const md = renderVerify(steps, checklistOpts(manifest({ processPage: { stepsResolved: true, steps: [STEP,
         { ...STEP, process: "UsrReturnProcess", element: "CheckReturn", caption: null, consent: "declined" }, { ...STEP, process: "UsrAuditProcess", element: "Audit", caption: null, resultBranches: true }] } })), built()).markdown;
       return /⚠ verify.*not re-pointed \(declined\)/.test(rowOf(md, "`UsrReturnProcess`")) && /⚠ verify.*manual — the process branches/.test(rowOf(md, "`UsrAuditProcess`")); });
+  check("process page: a completing button that closes the page is ❌ — it asks about unsaved changes instead of completing the step",
+    () => /❌ MISSING.*crt\.ClosePageRequest.*asks about unsaved changes.*declare no request \|/.test(rowOf(verify(built({ cancelRequest: "crt.ClosePageRequest" })), "[process button] Cancel")),
+    () => rowOf(verify(built({ cancelRequest: "crt.ClosePageRequest" })), "[process button] Cancel"));
   check("process page: a completing button that declares a request the process designer does not accept is ❌",
     () => /❌ MISSING.*does not accept on a completing button/.test(rowOf(verify(built({ cancelRequest: "usr.CustomRequest" })), "[process button] Cancel")));
   check("process page: a hidden exit is not a way out",
@@ -319,7 +322,7 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
     { process: "UsrReturnProcess", element: "CheckReturn", consent: "approved", buttons: [{ tag: "ClosePage", performClosePage: true }] }] } };
   const twoRun = runMigration(manifest(twoSteps, closePage));
   const twoBuilt = (validates) => ({ pages: { main: { viewConfig: [{ name: "SaveButton", type: "crt.Button", clicked: { request: "crt.SaveRecordRequest" } },
-    { name: CANCEL, type: "crt.Button", clicked: { request: "crt.ClosePageRequest" } }, { name: "BackButton", type: "crt.Button", clicked: { request: "crt.ClosePageRequest" } }] } },
+    { name: CANCEL, type: "crt.Button" }, { name: "BackButton", type: "crt.Button", clicked: { request: "crt.ClosePageRequest" } }] } },
     processSteps: [{ ...STEP, page: "P", active: true, buttons: [{ name: "SaveButton", validate: true }, { name: CANCEL, validate: validates[0] }] },
       { process: "UsrReturnProcess", element: "CheckReturn", page: "P", active: true, buttons: [{ name: "SaveButton", validate: true }, { name: CANCEL, validate: validates[1] }] }] });
   const twoRow = (v) => rowOf(renderVerify(twoRun, checklistOpts(manifest(twoSteps, closePage)), twoBuilt(v)).markdown, "[process button] Cancel");
@@ -343,6 +346,24 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
     { process: "UsrReturnProcess", element: "CheckReturn", consent: "approved", buttons: [{ tag: "ClosePage", performClosePage: true }] }] } };
   check("process page: a per-step button that completes in every step is planned with no `clicked` request",
     () => /`Button-340d4888d1c244b4b1096eb51e8072f2` with no `clicked` request; selected as completing only in the steps/.test(runMigration(manifest(bothComplete, closePage)).plan));
+  // One tag completes the first step and only closes the page in the second: two buttons, whichever step comes first.
+  const mixedSteps = [{ ...STEP, buttons: [{ tag: "ClosePage", performClosePage: true }] },
+    { process: "UsrReturnProcess", element: "CheckReturn", consent: "approved", buttons: [{ tag: "ClosePage", performClosePage: false }] }];
+  const mixed = (steps, request) => {
+    const m = manifest({ processPage: { stepsResolved: true, steps } }, closePage), mixedRun = runMigration(m);
+    const processSteps = steps.map((s) => ({ process: s.process, element: s.element, page: "P", active: true,
+      buttons: [{ name: "SaveButton", validate: true }, ...(s.process === STEP.process ? [{ name: CANCEL, validate: false }] : [])] }));
+    return { plan: rowOf(mixedRun.plan, `(\`${CANCEL}\`)`), element: mixedRun.changeSet.tableElements.find((e) => e.classic === CANCEL),
+      row: rowOf(renderVerify(mixedRun, checklistOpts(m), { ...built({ cancelRequest: request }), processSteps }).markdown, "[process button] Cancel") };
+  };
+  const mixedOrders = [mixedSteps, mixedSteps.toReversed()];
+  check("process page: a button that completes one step and only closes the page in another is planned as two buttons",
+    () => mixedOrders.map((s) => mixed(s)).every((r) => /with no `clicked` request; selected as completing only in the steps.*separate button closes the page/.test(r.plan)
+      && r.element.request === null && r.element.process === PROCESS_BEHAVIOUR.COMPLETE_NO_SAVE),
+    () => mixedOrders.map((s) => mixed(s)));
+  check("process page: such a button passes with no request and is ❌ with the close request, which the page's exit sends",
+    () => mixedOrders.every((s) => /✅ Done/.test(mixed(s).row) && /❌ MISSING.*the page's exit button closes it/.test(mixed(s, "crt.ClosePageRequest").row)),
+    () => mixedOrders.map((s) => [mixed(s).row, mixed(s, "crt.ClosePageRequest").row]));
   const closeRunVerify = (request) => rowOf(renderVerify(closeRun, checklistOpts(manifest({}, closePage)),
     { ...built({ cancelRequest: request }), processSteps: [] }).markdown, "[process button] Cancel");
   check("process page: a button that only closes the page but declares another request, or none, must use crt.ClosePageRequest",

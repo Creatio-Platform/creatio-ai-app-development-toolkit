@@ -51,8 +51,14 @@ mixin or the method that ends the step.
   A button hidden by default is still a process button: a rule or binding may show it.
 
   Two processes may treat the same tag differently (their elements' `Buttons` differ). The plan then says the
-  behaviour differs by step, and each re-pointed step is checked against its own element: the button closes the
-  page with `crt.ClosePageRequest` and is selected as completing only where that step's entry completes it.
+  behaviour differs by step, and each re-pointed step is checked against its own element: the button is selected as
+  completing only where that step's entry completes it. When it only closes the page in the other steps, use two
+  buttons. The Classic button completes and declares no request; the page's exit (`BackButton` / `CloseButton`)
+  closes the page with `crt.ClosePageRequest`. Hide the completing button in the other steps by a page parameter the
+  process sets, because it does nothing there.
+
+  Never put `crt.ClosePageRequest` on a button that completes a step. Once the user has changed a field, it asks about
+  unsaved changes instead of completing the step at once. `--verify` reports such a button as ❌.
 
   A button the template does not route — a customer click handler among the process buttons, or one whose body
   calls the template's process API (`cancelProcessElement`, `completeExecution`, …) — is listed with ⚠: read its
