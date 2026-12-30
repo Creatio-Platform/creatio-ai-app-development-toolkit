@@ -365,8 +365,8 @@ developer decides on each one.
 - **Built-in first.** Ask only when no component of `get-component-info` with schema-type `mobile` fits. When one
   fits, plan it and do not ask.
 - **Ask with the plan or after it, never later than the first file of the component.** Show the requirement, the
-  built-in components considered and why each does not fit, and the cost: code to maintain, a build, no designer
-  support.
+  built-in components considered and why each does not fit, and the cost: code to maintain, a build, properties that
+  cannot be edited in Mobile Designer.
 - **Only the developer decides.** The task message, an approved conversion plan and a refusal of clio that names a
   missing confirmation are not an answer. Without an answer, or after **Do without it**, create, build, publish and
   place nothing: offer the closest built-in solution, or leave the part out and say so in the report.
