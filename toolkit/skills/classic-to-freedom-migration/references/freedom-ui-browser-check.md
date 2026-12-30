@@ -251,6 +251,23 @@ What to do instead, in order: reload the tab once (a blocked thread can survive 
 SPA never tears down); if it blocks again, the page is the problem — diff what you last wrote against a page that
 works.
 
+## The same list rows before and after an action that changes them
+
+An action that writes rows of a list on the page (deactivate selected, close lines, set a status) can leave the list
+with one row while the data is correct: a list reload that competes with the page's own re-read of the written rows is
+cancelled, and the list is emptied. The rows come back only when the page is reopened, so the database proves nothing
+about the list. Whenever a check clicks such an action, compare the rows on the page:
+
+1. Open a record whose list has more than one row. Before the click, note how many rows the list shows and which ones.
+2. Run the action with ONE row selected, then with ALL rows selected: the two differ in how the re-reads and a reload
+   meet, so one passing proves little about the other. Use test records, because the action writes data.
+3. After the list has settled, read the rows from the page again, not from the database.
+
+The same rows must be there, with the changed values. A row that stops matching the list's own filter may leave the
+list: that is not a defect. Any other missing row is one. It depends on timing, so one passing click does not clear a
+page whose code reloads a list after writing its rows. Fix it as the clio guide `page-schema-code-architecture` says
+for a bulk action, then check again. Record both row counts in the task's `Browser checks:` line.
+
 ## The three failures worth suspecting first
 
 Each is real, each shipped, each passed `validate-page`:
