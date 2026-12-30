@@ -137,8 +137,8 @@ function returningProcesses(fact, byName, run) {
   return [...named, ...atRuntime, ...(recorded.length ? [] : [{ name: null, attributes }])];
 }
 // The started processes, their user-task pages and the plan's open questions — or null when the code starts none.
-// `sources`: `[{ from, launch, names, runtime }]`, one per page the run covers (the page, its section, its folded
-// sub-pages); `runtime` lists the page's launch calls that name no process, one site each (`method <name>`). A page
+// `sources`: `[{ from, launch, names, runtime, guards }]`, one per page the run covers (the page, its section, its
+// folded sub-pages); `guards` holds the values checked before a start (start-guards.mjs); `runtime` lists the page's launch calls that name no process, one site each (`method <name>`). A page
 // starts a process named at runtime when one of its calls does, or when it launches and names none: a named start on
 // the same page never hides it, and each runtime site is its own open item.
 export function launchedProcessesInfo({ sources, manifest }) {
