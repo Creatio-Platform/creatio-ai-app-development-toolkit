@@ -18,6 +18,7 @@ const LOAD_REQUEST = "crt.LoadDataRequest";
 const KEEP_PARAMETERS = "useLastLoadParameters";
 // Keys that make the request safe: explicit parameters name the record to read, and a refresh keeps the parameters.
 const SAFE_KEYS = ["parameters", "refreshDataConfig"];
+const REQUEST_KEYS = new Set(["type", "dataSourceName", "config", ...SAFE_KEYS]);
 // A path step that stands for every element of a list.
 const EACH = Symbol("each element");
 const LIST_CALLBACKS = new Set(["map", "forEach", "flatMap", "filter", "some", "every"]);
@@ -35,15 +36,16 @@ const MISSING = Object.freeze({ kind: "missing" });
 // Reads one source: its scopes, the load requests it writes and the calls it makes. A body the bounded walk refuses is
 // not read further.
 function readSource(root, source) {
-  const out = { ...source, requests: [], calls: [], assignments: [], listOf: new Map(), scope: null };
+  const out = { ...source, requests: [], calls: [], changes: [], listOf: new Map(), scope: null };
   const { truncated } = walkAstBounded(root, () => {});
   if (truncated) return out;
   out.scope = newScope(null, out);
   // The body of a module's factory shares the scope of the names its `return` reads.
   if (root.type === "BlockStatement") for (const st of root.body) visit(st, out.scope, out);
   else visit(root, out.scope, out);
-  const changed = new Set(out.assignments.map(markAssigned));
-  out.requests = out.requests.filter((r) => !changed.has(r.node));
+  for (const change of out.changes) markChanged(change);
+  const completed = new Set(out.changes.flatMap(completedLiterals));
+  out.requests = out.requests.filter((r) => !completed.has(r.node));
   return out;
 }
 
@@ -53,9 +55,12 @@ function visit(node, scope, out) {
   const inner = enterScope(node, scope);
   if (node.type === "VariableDeclaration") declareVariables(node, inner);
   if (node.type === "ObjectExpression") out.requests.push(...loadRequestOf(node, inner));
-  if (node.type === "AssignmentExpression") out.assignments.push({ target: node.left, scope: inner });
+  if (node.type === "AssignmentExpression") out.changes.push({ target: node.left, value: node.right, scope: inner });
+  if (node.type === "BinaryExpression" && EQUALITY.has(node.operator)) {
+    for (const [target, other] of [[node.left, node.right], [node.right, node.left]]) if (!isNothing(other)) out.changes.push({ target, compared: true, scope: inner });
+  }
   if (node.type === "CallExpression") {
-    if (isObjectCall(node, "assign")) out.assignments.push({ target: node.arguments[0], scope: inner });
+    if (isObjectCall(node, "assign")) out.changes.push({ target: node.arguments[0], merged: true, scope: inner });
     out.calls.push({ node, scope: inner, source: out });
     const [callback] = node.arguments;
     if (isFunction(callback) && LIST_CALLBACKS.has(memberKey(node.callee))) out.listOf.set(callback, node.callee.object);
@@ -63,16 +68,31 @@ function visit(node, scope, out) {
   for (const child of childNodesOf(node)) visit(child, inner, out);
 }
 
-// An assignment to a name or to a member of it: what the name holds at that path cannot be read. Returns the expression
-// the name is declared with.
-function markAssigned({ target, scope }) {
+const EQUALITY = new Set(["===", "!==", "==", "!="]);
+const isNothing = (node) => (node.type === "Literal" && node.value === null) || (node.type === "Identifier" && node.name === "undefined");
+
+// The binding a member chain starts from and the path it reads: `config.keep` is `keep` of the binding `config`.
+function targetOf({ target, scope }) {
   const path = [];
   let node = target;
   for (; node?.type === "MemberExpression"; node = node.object) path.unshift(memberKey(node));
-  const b = node?.type === "Identifier" ? lookup(node.name, scope) : null;
-  if (!b?.assigned) return null;
-  b.assigned.push(path);
-  return b.node || null;
+  return { path, binding: node?.type === "Identifier" ? lookup(node.name, scope) : null };
+}
+
+// Marks what cannot be read: a path that is assigned, and a parameter or a loop's name that is compared with a value,
+// because the code then treats that value in its own way.
+function markChanged(change) {
+  const { path, binding } = targetOf(change);
+  if (!binding?.assigned || (change.compared && binding.kind !== "param" && binding.path[0] !== EACH)) return;
+  binding.assigned.push(path);
+  if (change.value && !path.length) binding.literals.push(change.value);
+}
+
+// The literals a name can hold that get a key of the request after they are written.
+function completedLiterals(change) {
+  const { path, binding } = targetOf(change);
+  const completes = change.merged || (change.value && path.length > 0 && (path[0] === null || REQUEST_KEYS.has(path[0])));
+  return completes && binding?.assigned ? [binding.node, ...binding.literals] : [];
 }
 
 // A path whose value an assignment to `assigned` can change. A computed key (null) can be any key.
@@ -83,13 +103,13 @@ function enterScope(node, scope) {
   if (isFunction(node)) {
     if (node.type === "FunctionDeclaration" && node.id) scope.names.set(node.id.name, { kind: "value", node, path: [], scope });
     const inner = newScope(scope, scope.source);
-    node.params.forEach((p, index) => bind(p, [], (path, defaults) => ({ kind: "param", fn: node, index, path, defaults, assigned: [] }), inner));
+    node.params.forEach((p, index) => bind(p, [], (path, defaults) => ({ kind: "param", fn: node, index, path, defaults, assigned: [], literals: [] }), inner));
     return inner;
   }
   if (node.type === "ForOfStatement") {
     const inner = newScope(scope, scope.source);
     const target = node.left.type === "VariableDeclaration" ? node.left.declarations[0].id : null;
-    if (target) bind(target, [EACH], (path, defaults) => ({ kind: "value", node: node.right, path, scope, defaults, assigned: [] }), inner);
+    if (target) bind(target, [EACH], (path, defaults) => ({ kind: "value", node: node.right, path, scope, defaults, assigned: [], literals: [] }), inner);
     return inner;
   }
   return node.type === "BlockStatement" || node.type === "ForStatement" ? newScope(scope, scope.source) : scope;
@@ -99,7 +119,7 @@ function enterScope(node, scope) {
 function declareVariables(node, scope) {
   for (const d of node.declarations) {
     if (!d.init && node.kind === "const") continue;
-    bind(d.id, [], (path, defaults) => (node.kind === "const" ? { kind: "value", node: d.init, path, scope, defaults, assigned: [] } : UNKNOWN), scope);
+    bind(d.id, [], (path, defaults) => ({ kind: node.kind === "const" ? "value" : "unknown", node: d.init, path, scope, defaults, assigned: [], literals: [] }), scope);
   }
 }
 
@@ -184,11 +204,10 @@ function resolveStep(node, path, scope, search, steps) {
   }
 }
 
-// `a && b` gives `b` or nothing useful. `a || b` and `a ?? b` give `b` when `a` is missing, and may when `a` is unknown.
+// `a && b` gives `b` or nothing useful. `a || b` and `a ?? b` give `b` when `a` is missing.
 function resolveLogical(node, path, scope, go, readFallback) {
   if (node.operator === "&&") return go(node.right);
-  const terms = withFallbacks(path, [{ at: 0, node: node.right, path, scope }], (p) => go(node.left, p), readFallback);
-  return terms.includes(UNKNOWN) ? [...terms, ...go(node.right)] : terms;
+  return withFallbacks(path, [{ at: 0, node: node.right, path, scope }], (p) => go(node.left, p), readFallback);
 }
 
 const isObjectCall = (call, method) => memberKey(call.callee) === method && call.callee.object.name === "Object";

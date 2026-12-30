@@ -46,6 +46,8 @@ export function runReloadRuleChecks({ check, renderVerify, result, opts, fixture
     ["the name in a table of names", inForm(send("SOURCES.page", RELOAD), `const SOURCES = { page: "PDS", items: "ItemsDS" };`)],
     ["the config in a constant", inForm(send(`"PDS"`, "RELOAD_CONFIG"), `const RELOAD_CONFIG = ${RELOAD};`)],
     ["the request type in a constant", inForm(send(`"PDS"`, RELOAD).replace(`"crt.LoadDataRequest"`, "LOAD_DATA"), `const LOAD_DATA = "crt.LoadDataRequest";`)],
+    ["on a request that gets only its context by assignment", inForm(`const load = { type: "crt.LoadDataRequest", dataSourceName: "PDS", config: ${RELOAD} }; load.$context = request.$context; await sdk.HandlerChainService.instance.process(load);`)],
+    ["on a request assigned to a variable", inForm(`let load; load = { type: "crt.LoadDataRequest", dataSourceName: "PDS", config: ${RELOAD} }; await sdk.HandlerChainService.instance.process(load);`)],
     ["one of the names a loop goes through", inForm(`for (const name of ["ItemsDS", "PDS"]) { ${send("name", RELOAD)} }`)],
     ["one of the names a callback goes through", inForm(`await Promise.all(["ItemsDS", "PDS"].map(async (name) => { ${send("name", RELOAD)} }));`)],
     ["under the name the page model declares as primary", reloads(page(undefined, { modelConfig: { primaryDataSourceName: "DocumentDS" } }), formModule(send(`"DocumentDS"`, RELOAD)))],
@@ -90,8 +92,11 @@ export function runReloadRuleChecks({ check, renderVerify, result, opts, fixture
     items: { ...page(), schemaName: "UsrItems_FormPage", modelConfig: { primaryDataSourceName: "ItemsDS" } } });
   check("record reload: a name another page declares as primary is not primary on this page", () => count(twoPages.get("main")) === 0, () => twoPages.get("main").findings);
   const configOnly = inForm(`await reloadData(request, ${RELOAD});`, helper("request, config", `"PDS"`, "config"));
-  check("record reload: a caller that passes only the config is named as a caller, not as the source of the name",
-    () => configOnly.length === 1 && configOnly[0].text.includes("; called from ") && !configOnly[0].text.includes("the name comes from"), () => configOnly);
+  check("record reload: a caller that passes only the config is listed as a caller",
+    () => configOnly.length === 1 && configOnly[0].text.includes(`; called from \`${FORM}\` line `), () => configOnly);
+  const fiveCallers = inForm(Array(5).fill(`await reloadData(request, "PDS");`).join("\n"), plain);
+  check("record reload: a helper with five callers names three and counts the rest",
+    () => fiveCallers.length === 1 && (fiveCallers[0].text.match(/line \d+/g) || []).length === 3 && fiveCallers[0].text.endsWith(" and 2 more"), () => fiveCallers);
   const twoCallers = inForm(`await reloadData(request, "PDS"); }\nasync function cancel(request) { await reloadData(request, "PDS");`, plain);
   check("record reload: one helper with two callers is one finding that names both",
     () => twoCallers.length === 1 && (twoCallers[0].text.match(/line \d+/g) || []).length === 2, () => twoCallers);
@@ -123,6 +128,14 @@ export function runReloadRuleChecks({ check, renderVerify, result, opts, fixture
     ["a parameter completed by an assignment", inForm(`await reloadData(request, "PDS", ${RELOAD});`, `async function reloadData(request, name, config) { config.useLastLoadParameters = true; ${send("name", "config")} }`)],
     ["a parameter that is reassigned", inForm(`await reloadData(request, "PDS");`, `async function reloadData(request, name, config) { config = configOf(name); ${send("name", "config")} }`)],
     ["a request completed by an assignment", inForm(`const load = { type: "crt.LoadDataRequest", dataSourceName: "PDS" }; load.config = ${SAFE}; await sdk.HandlerChainService.instance.process(load);`)],
+    ["a `let` request completed by an assignment", inForm(`let load = { type: "crt.LoadDataRequest", dataSourceName: "PDS" }; load.config = ${SAFE}; await sdk.HandlerChainService.instance.process(load);`)],
+    ["a request assigned to a variable and completed after it", inForm(`let load; load = { type: "crt.LoadDataRequest", dataSourceName: "PDS" }; load.config = ${SAFE}; await sdk.HandlerChainService.instance.process(load);`)],
+    ["a request completed by `Object.assign`", inForm(`const load = { type: "crt.LoadDataRequest", dataSourceName: "PDS" }; Object.assign(load, { config: ${SAFE} }); await sdk.HandlerChainService.instance.process(load);`)],
+    ["a computed config with a short one after `||`", inForm(send(`"PDS"`, `configOf(request) || ${RELOAD}`))],
+    ["a computed name with the primary one after `??`", inForm(send(`request.source ?? "PDS"`, RELOAD))],
+    ["a helper that sends the primary source another way", inForm(`await reloadData(request, "PDS");`, `async function reloadData(request, name) { if (name === "PDS") { return refresh(request); } ${send("name", RELOAD)} }`)],
+    ["a helper that picks the config by the name", inForm(`await reloadData(request, "PDS");`, helper("request, name", "name", `name === "PDS" ? ${SAFE} : ${RELOAD}`))],
+    ["a loop that picks the config by the name", inForm(`for (const name of ["ItemsDS", "PDS"]) { ${send("name", `name === "PDS" ? ${SAFE} : ${RELOAD}`)} }`)],
     ["a parameter that hides a constant of the same name", inForm(`await reloadData(request, "ItemsDS");`, `const name = "PDS"; ` + helper("request, name", "name", RELOAD))],
     ["helpers that call each other", inForm(`await a(request, "ItemsDS");`, "async function a(request, name) { await b(request, name); } async function b(request, name) { await a(request, name); " + send("name", RELOAD) + " }")],
   ], (found) => found.length === 0);
