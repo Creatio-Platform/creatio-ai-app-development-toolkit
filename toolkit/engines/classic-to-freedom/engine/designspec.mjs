@@ -3894,8 +3894,8 @@ export function dataWritingPages(result) {
   if (result && typeof result === "object") dataWritingMemo.set(result, pages);
   return pages;
 }
-// THE CLASSIC BASE TABS THE RUN LEAVES BEHIND, over the whole page tree: `{ pageKey, label, tabs }`, empty for none.
-export const pagesWithBaseTabsLeft = (result) => pageTree(result).map(({ pageKey, label, node }) => ({ pageKey, label,
+// THE CLASSIC BASE TABS THE RUN LEAVES BEHIND, over the whole page tree: `{ pageKey, tabs }`, empty for none.
+export const pagesWithBaseTabsLeft = (result) => pageTree(result).map(({ pageKey, node }) => ({ pageKey,
   tabs: (node === result ? result?.changeSet?.baseTabsNotMigrated : node.baseTabsNotMigrated) || [] })).filter((p) => p.tabs.length);
 // One write as a plan reads it: when it runs, the call chain from the open hook, and what it writes.
 export function dataWriteText(w) {
