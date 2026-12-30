@@ -347,5 +347,5 @@ without reloading, and press the button again. Record it in `<migration-folder>/
 | Row | ✅ when |
 | --- | --- |
 | `[process start] the page reads its data again …` | a `crt.HandleViewModelResumeRequest` handler sends `crt.LoadDataRequest`, itself or through the page's modules, and the start saves the record or the handler looks at `HasUnsavedData` |
-| `[process start] the start reads … from the database …` | the code that starts the process asks the database for every value Classic checks: each one is named in the `attributes` of the load (or in the query), as a string or a constant |
+| `[process start] the start reads … from the database …` | the code that starts the process asks the database for every value Classic checks: each one is named in the `attributes` of the load (or in the query), as a string or a constant of a client module |
 | `[process start] stand check …` | the record says completed, `updated`, and `refused` when Classic checks a value; `stale` or `started` is ❌ |

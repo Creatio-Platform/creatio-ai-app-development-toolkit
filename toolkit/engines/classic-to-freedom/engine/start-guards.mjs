@@ -25,12 +25,15 @@ function nodesOf(root) {
 
 // ---- the conditions on the way to a node ------------------------------------------------------------------------
 
+const LOOPS = new Set(["ForStatement", "ForInStatement", "ForOfStatement", "WhileStatement", "DoWhileStatement", "LabeledStatement"]);
 const isBranch = (n) => n.type === "IfStatement" || n.type === "SwitchStatement";
-// The statements directly under one: the branches of an `if`, the bodies of a `switch` and of a block.
+// The statements directly under one: the branches of an `if`, the bodies of a `switch`, a block, a `try` and a loop.
 function innerStatements(stmt) {
   if (stmt.type === "IfStatement") return [stmt.consequent, stmt.alternate].filter(Boolean);
   if (stmt.type === "SwitchStatement") return stmt.cases.flatMap((c) => c.consequent);
-  return stmt.type === "BlockStatement" ? stmt.body : [];
+  if (stmt.type === "TryStatement") return [stmt.block, stmt.handler?.body, stmt.finalizer].filter(Boolean);
+  if (stmt.type === "BlockStatement") return stmt.body;
+  return LOOPS.has(stmt.type) ? [stmt.body] : [];
 }
 // Whether a statement can leave the function (`return`, `throw`), itself or in one of its branches.
 const leaves = (stmt) => stmt.type === "ReturnStatement" || stmt.type === "ThrowStatement" || innerStatements(stmt).some(leaves);

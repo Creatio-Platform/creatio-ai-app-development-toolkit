@@ -131,10 +131,11 @@ function returningProcesses(fact, byName, run) {
     .map((name) => ({ name, attributes: attributesOf(guards.filter((g) => g.names.includes(name))) }));
   const sites = runtimeSiteIds(fact);
   if (!sites.length) return named;
-  const recorded = [...new Set(sites.flatMap((from) => processesStartedAt(from, run)))];
+  const bySite = sites.map((from) => processesStartedAt(from, run));
+  const recorded = [...new Set(bySite.flat())];
   const attributes = attributesOf(guards.filter((g) => g.runtime));
   const atRuntime = recorded.filter((p) => opensPage(p) && !names.includes(p.name)).map((p) => ({ name: p.name, attributes }));
-  return [...named, ...atRuntime, ...(recorded.length ? [] : [{ name: null, attributes }])];
+  return [...named, ...atRuntime, ...(bySite.every((found) => found.length) ? [] : [{ name: null, attributes }])];
 }
 // The started processes, their user-task pages and the plan's open questions — or null when the code starts none.
 // `sources`: `[{ from, launch, names, runtime, guards }]`, one per page the run covers (the page, its section, its

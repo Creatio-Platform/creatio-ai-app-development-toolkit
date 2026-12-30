@@ -147,6 +147,25 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
   const constants = { "UsrNames": 'define("UsrNames", [], function() { return { ONE: "MbOne", COLUMNS: ["MbNumber", "MbApproved"] }; });' };
   const byConstant = { ...onPage(starting("usr.One", "names.ONE", "names.COLUMNS"), starting("usr.Two", '"MbTwo"', "")), modules: constants };
   check("process start check: a process and a value named through a constant of a filed module are recognised", () => /✅ Done/.test(mixed(byConstant, GUARD)), () => mixed(byConstant, GUARD));
+  const requestKeys = { UsrOther: `define("UsrOther", [], function() {
+    async function summary() { const model = await sdk.Model.create("MbContract"); return model.load({attributes: ["MbApproved"]}); }
+    function other() { return { processName: "MbOne" }; }
+    return { summary, other }; });` };
+  const byKey = mixed({ ...onPage(starting("usr.One", '"MbOne"', '["Name"]'), starting("usr.Two", '"MbTwo"', "")), modules: requestKeys }, GUARD);
+  check("process start check: a request key of another function that holds the value or the process name is no constant",
+    () => /⚠ verify.*usr\.One.*without reading .MbApproved./.test(byKey) && !/usr\.Two/.test(byKey), () => byKey);
+  const module = (body) => ({ UsrNames: `define("UsrNames", [], function() { ${body} });` });
+  const oneRead = (columns, body) => mixed({ ...onPage(starting("usr.One", '"MbOne"', columns), starting("usr.Two", '"MbTwo"', "")), modules: module(body) }, GUARD);
+  check("process start check: a constant counts by the member that is used — another member of the same object does not",
+    () => /✅ Done/.test(oneRead("[COLUMNS.approved]", 'const COLUMNS = Object.freeze({ approved: "MbApproved", number: "MbNumber" }); return { COLUMNS };'))
+      && /⚠ verify/.test(oneRead("[COLUMNS.number]", 'const COLUMNS = Object.freeze({ approved: "MbApproved", number: "MbNumber" }); return { COLUMNS };'))
+      && /✅ Done/.test(oneRead("GUARDED", 'const APPROVED = "MbApproved"; const GUARDED = [APPROVED]; return { GUARDED };'))
+      && /✅ Done/.test(oneRead("[names.COLUMNS.approved]", 'return { COLUMNS: { approved: "MbApproved" } };')));
+  const queried = (read) => mixed(onPage(`{ request: "usr.One", handler: async (request) => { ${read}
+    await sdk.HandlerChainService.instance.process({ type: "crt.RunBusinessProcessRequest", processName: "MbOne" }); } }`), GUARD);
+  check("process start check: a query or a service call that names the value is a read, and one that does not is not",
+    () => ['new SelectQuery("MbContract").addColumn("MbApproved");', 'await new sdk.HttpClientService().post(url, {columns: ["MbApproved"]});'].every((read) => /✅ Done/.test(queried(read)))
+      && ['new SelectQuery("MbContract").addColumn("MbNumber");', 'await new sdk.HttpClientService().post(url, {});'].every((read) => /⚠ verify/.test(queried(read))));
   check("process start check: a page that never starts the guarded process keeps the row open",
     () => /⚠ verify.*no start of .MbOne./.test(mixed(onPage(starting("usr.Two", '"MbTwo"', '["MbApproved"]')), GUARD)));
   const withRuntime = classicRun(`mbA:function(){${launch("MbOne")};},mbB:function(){ProcessModuleUtilities.executeProcess({sysProcessName:this.get("MbFlow")});}`, ["MbOne"]);
@@ -171,6 +190,7 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
     "in an `else if` and in a nested exit": [`mbRun:function(){if(this.isNew){this.a();}else if(this.get("MbApproved")){return;}if(this.b){if(this.get("MbStatus")){return;}}${RUN};}`, "MbApproved,MbStatus"],
     "in a `switch` around the launch": [`mbRun:function(){switch(this.get("MbStatus")){case 1:if(this.get("MbApproved")){return;}${RUN};break;default:}}`, "MbApproved,MbStatus"],
     "in an exit of a `switch`": [`mbRun:function(){switch(this.get("MbStatus")){case 1:return;}${RUN};}`, "MbStatus"],
+    "in an exit inside a `try` or a loop": [`mbRun:function(){try{if(this.get("MbApproved")){return;}}catch(e){}while(this.a){if(this.get("MbStatus")){return;}}${RUN};}`, "MbApproved,MbStatus"],
     "in a function that only returns from itself": [`mbRun:function(){if(this.x){this.each(function(){if(this.get("MbStatus")){return;}});}${RUN};}`, ""],
     "in two methods that call each other": [`mbA:function(){if(this.get("MbApproved")){this.mbB();}},mbB:function(){this.mbA();${RUN};}`, "MbApproved"],
   };
@@ -212,6 +232,10 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
   check("process return: a process the section starts owes the rows on the list page",
     () => (listPages.list?.openRows || []).filter((r) => r.deliverable.includes("[process start]")).length === 2 && !(listPages.main?.openRows || []).some((r) => r.deliverable.includes("[process start]")),
     () => Object.entries(listPages).map(([k, v]) => [k, v.openRows.length]));
+  const listPage = (...handlers) => renderVerify(runMigration(listRun), checklistOpts(listRun), { pages: { list: { schemaName: "UsrList", viewConfig: [], handlers: `[${handlers.join(",")}]` } } }).markdown;
+  const listStart = `{ request: "usr.Start", handler: async (request) => { await sdk.HandlerChainService.instance.process({ type: "crt.RunBusinessProcessRequest", processName: "${PROCESS}" }); } }`;
+  check("process return: a list page has no record to save, so its reload closes the row by itself",
+    () => /✅ Done/.test(rowsOf(listPage(listStart, INLINE_RESUME), RETURN)[0]) && /⚠ verify/.test(rowsOf(listPage(listStart), RETURN)[0]), () => rowsOf(listPage(listStart, INLINE_RESUME), RETURN));
   const guardedSection = (entityColumns) => runMigration({ ...listRun, entityColumns, section: { ...listRun.section,
     schemas: [{ pkg: "MbMigrationBench", body: LIST_START.replace("mbRun:function(){", 'mbRun:function(){if(this.get("MbApproved")||this.get("ActiveRow")){return;}') }] } }).checklist;
   check("process start check: a section's checks are read as columns of the object, and not at all while the columns are unknown",
@@ -222,6 +246,11 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
   check("process return: a process named at runtime owes the rows under the name recorded for it, or as the process named at runtime",
     () => /\[process start\] the start reads `MbApproved` from the database before it starts `MbFlowProcess`/.test(atRuntime(followed({ userTasks: [TASK], startedFrom: "page MbContractPage" }, "MbFlowProcess")))
       && /\[process start\] stand check: start the process named at runtime/.test(atRuntime({ resolved: true, processes: [], evidence: "a system setting names it" })));
+
+  const TWO_SITES = `define("MbContractPage",[],function(){return{entitySchemaName:"MbContract",methods:{mbA:function(){ProcessModuleUtilities.executeProcess({sysProcessName:this.get("MbFlow")});},mbB:function(){ProcessModuleUtilities.executeProcess({sysProcessName:this.get("MbOther")});}},diff:[]};});`;
+  check("process return: a runtime start with only a reason owes the rows beside one recorded with no user-task page",
+    () => /stand check: start the process named at runtime/.test(listOf({ schemas: [{ pkg: "MbMigrationBench", body: TWO_SITES }],
+      launchedProcesses: { resolved: true, evidence: { "page MbContractPage: method mbB": "a system setting names it" }, processes: [{ name: "MbQuiet", userTasks: [], startedFrom: "page MbContractPage: method mbA" }] } })));
 
   // ---- the stand check: started from the button, completed, and the page looked at again
   const stand = (record) => verify({ pages: {}, ...(record ? { processStartCheck: [{ process: PROCESS, ...record }] } : {}) }, STAND);

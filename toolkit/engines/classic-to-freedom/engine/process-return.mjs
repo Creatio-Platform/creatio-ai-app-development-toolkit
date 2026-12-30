@@ -9,6 +9,7 @@
 // Pure functions: no I/O. `launched-processes.mjs` says which page starts which process; designspec supplies the reader of
 // the built page's code.
 
+import { parseDefineModule, staticPropKey } from "../../_page-quality/engine/ast.mjs";
 import { code, plainObject, MISSING, VERIFY, DONE, SAVE_RECORD_REQUEST, UNSAVED_DATA_ATTRIBUTE } from "./process-page.mjs";
 
 const RUN_REQUEST = "crt.RunBusinessProcessRequest";
@@ -107,17 +108,54 @@ const readsDatabase = (sources) => sources.some((s) => OTHER_READ.test(s)) || LO
 // The code without the names it uses to read or set a value it already has: `$context["X"]`, `$context.get("X")`,
 // `row[COLUMNS.x]`. What is left names a value as a string only where a request asks for it (`attributes: ["X"]`).
 const withoutPageReads = (source) => source.replace(/(?<=[\w$)\]])\[[^[\]]*\]/g, "").replace(/\.\s*(?:get|set)\s*\([^,()]*/g, "");
-// The names the filed modules give to a string: `X: "MbApproved"`, `X = "MbApproved"`, or a list that holds it.
-const constantsOf = (value, modules, { reEsc }) => {
-  const re = new RegExp(String.raw`([\w$]+)["']?\s*[:=]\s*(?:Object\.freeze\(\s*)?(?:\[[^\]]*)?(["'\`])${reEsc(value)}\2`, "g");
-  return [...modules.values()].flatMap((m) => [...m.matchAll(re)].map((found) => found[1]));
-};
+
+// ---- the constants of the filed modules
+const isFreeze = (n) => n.type === "CallExpression" && n.callee.property?.name === "freeze" && n.arguments.length === 1;
+const thawed = (n) => (n && isFreeze(n) ? n.arguments[0] : n);
+const propertiesOf = (node) => node.properties.map((p) => [staticPropKey(p), thawed(p.value)]).filter(([key, value]) => key && value);
+// Every string a constant's value holds; `known` has the strings of the constants declared before it.
+function stringsIn(node, known) {
+  const value = thawed(node);
+  if (value?.type === "Literal") return typeof value.value === "string" ? [value.value] : [];
+  if (value?.type === "Identifier") return known.get(value.name) || [];
+  if (value?.type === "ArrayExpression") return value.elements.flatMap((el) => stringsIn(el, known));
+  return value?.type === "ObjectExpression" ? propertiesOf(value).flatMap(([, v]) => stringsIn(v, known)) : [];
+}
+const word = (name, reEsc) => String.raw`(?<![\w$.])${reEsc(name)}`;
+// The members of one object, each with the code that uses it: `COLUMNS.approved` (`owner` is what stands before the key).
+function memberUses(node, owner, known, reEsc) {
+  return propertiesOf(node).flatMap(([key, value]) => {
+    const use = String.raw`${owner}\s*\.\s*${reEsc(key)}(?![\w$])`;
+    if (value.type !== "ObjectExpression") return [{ strings: stringsIn(value, known), use }];
+    return memberUses(value, String.raw`(?<![\w$])${reEsc(key)}`, known, reEsc);
+  });
+}
+// The constants of one module: what it declares outside its functions, and the members of the object it returns. A key
+// of a request (`attributes: ["X"]`) inside a function is no constant. `use` matches the code that uses the constant.
+function moduleConstants(source, reEsc) {
+  const { factory, returned, error } = parseDefineModule(source);
+  if (error || factory?.body?.type !== "BlockStatement") return [];
+  const known = new Map();
+  const declared = factory.body.body.filter((s) => s.type === "VariableDeclaration").flatMap((s) => s.declarations)
+    .filter((d) => d.id.type === "Identifier" && d.init).flatMap(({ id, init }) => {
+      const value = thawed(init);
+      const strings = stringsIn(value, known);
+      known.set(id.name, strings);
+      const whole = { strings, use: String.raw`${word(id.name, reEsc)}(?![\w$]|\s*[:.[])` };
+      return value.type === "ObjectExpression" ? [whole, ...memberUses(value, word(id.name, reEsc), known, reEsc)] : [whole];
+    });
+  const exported = thawed(returned);
+  return [...declared, ...(exported?.type === "ObjectExpression" ? memberUses(exported, String.raw`[\w$]`, known, reEsc) : [])];
+}
+function constantsOf(ctx, { reEsc }) {
+  ctx._moduleConstants ??= [...ctx.modules.values()].flatMap((source) => moduleConstants(source, reEsc));
+  return ctx._moduleConstants;
+}
 // Whether the code of a start holds the string `value`, spelled out or through a constant.
 function holdsString(value, sources, ctx, helpers) {
-  const { reEsc } = helpers;
-  const spelled = new RegExp(String.raw`(["'\`])${reEsc(value)}\1`);
-  const constants = constantsOf(value, ctx.modules, helpers).map((name) => new RegExp(String.raw`(?<![\w$])${reEsc(name)}(?![\w$])`));
-  return [spelled, ...constants].some((re) => sources.some((s) => re.test(s)));
+  const spelled = String.raw`(["'\`])${helpers.reEsc(value)}\1`;
+  const uses = constantsOf(ctx, helpers).filter((c) => c.strings.includes(value)).map((c) => c.use);
+  return [spelled, ...uses].some((use) => { const re = new RegExp(use); return sources.some((s) => re.test(s)); });
 }
 // The starts of one guarded process: those that name it, else those that name none of the page's processes.
 function startsOfProcess(name, starts, names, ctx, helpers) {
