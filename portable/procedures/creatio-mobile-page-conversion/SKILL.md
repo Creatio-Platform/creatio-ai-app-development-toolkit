@@ -122,11 +122,14 @@ nothing listed under a point runs.
 | --- | --- | --- | --- |
 | decision point `reuse-existing-mobile-page` | a mobile page that already exists for the source page or its entity (step 2a) | reuse it, or convert the page again | `approve-conversion-plan` of that page |
 | decision point `approve-conversion-plan` | the plain-language conversion plan (step 5) | approve it, or view details and adjust it (the plan is shown again) | `create-page`, `update-page`, `validate-page`, `create-page-business-rules` |
+| decision point `approve-custom-component` | the requirement, the built-in mobile components considered and why each does not fit, and the cost of a custom component: code to maintain, a build, no designer support | build it, or do without it | creating, building, publishing or placing that component |
 | decision point `approve-section-registration` | the section-registration intent: section or not, which workplace (step 7b) | register as proposed, adjust the registration (the intent is shown again), or skip | `odata-update`, `odata-create`, `create-related-page-addon` (this skill calls it only with `schema-type=mobile`) |
 | decision point `convert-missing-pages` | the "Missing pages" list of the step 8 report of the page first asked for (step 8a) | convert them now, one at a time, or not | the conversion of any page from that list |
 
 - `approve-conversion-plan` comes up for **every** page, and `approve-section-registration` for every page
   that has a registration to decide, including each page converted from the missing-pages list; accepting `convert-missing-pages` approves no page's plan.
+- `approve-custom-component` comes up once for every custom component, and only when no built-in mobile component
+  fits; approving a conversion plan approves no custom component.
 - `convert-missing-pages` is offered only for the page the developer first asked for, once per run; a
   follow-up page's own missing targets are reported, never offered.
 

@@ -7,6 +7,7 @@
     "freedom-page-web-to-mobile-conversion",
     "freedom-page-mobile-reason-codes",
     "mobile-page-modification",
+    "mobile-view-elements",
     "product-telemetry"
   ],
   "decisionPoints": [
@@ -32,6 +33,17 @@
       ],
       "before": ["create-page", "update-page", "validate-page", "create-page-business-rules"],
       "repeat": "per-page"
+    },
+    {
+      "id": "approve-custom-component",
+      "kind": "approval",
+      "question": "Build this custom mobile component?",
+      "shows": "the requirement, the built-in mobile components considered and why each does not fit, and what a custom component costs: code to maintain, a build, no designer support",
+      "options": [
+        { "id": "approve", "label": "Build it", "description": "Build the component in a remote module and place it on the mobile page." },
+        { "id": "decline", "label": "Do without it", "description": "Create no custom component; use the closest built-in solution or leave the part out." }
+      ],
+      "repeat": "per-item"
     },
     {
       "id": "approve-section-registration",

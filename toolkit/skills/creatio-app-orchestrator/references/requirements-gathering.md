@@ -54,7 +54,8 @@ Apply this guidance when the developer mentions mobile access, a mobile-first UX
 Before editing any page, decide whether the requirement targets web, mobile, or both (default to web if unspecified), and edit each matching page — web and mobile are separate (see `get-guidance name=mobile-page-modification`).
 
 - **Clarify scope**: ask which sections (entities) need mobile pages — mobile and web pages are separate schemas with different component registries and body formats.
-- **Record constraints in the Business Plan**: mobile pages cannot use custom validators, custom handlers, or custom converters. Only 7 OOTB converters may be referenced as inline binding expressions (`crt.ToObjectProp`, `crt.InvertBooleanValue`, `crt.IsEqual`, `crt.AndBooleanValue`, `crt.IsInArray`, `crt.Concat`, `crt.ToCollectionFilters`). If the user requires complex client-side logic (custom validators, converters, or handlers), flag this as out-of-scope for AI generation and note it requires a separate non-AI implementation path.
+- **Record constraints in the Business Plan**: what a mobile page can do with validators, converters and handlers is in `get-guidance name=mobile-page-modification`. Read it before the plan promises client-side logic on a mobile page, and plan the alternative it names.
+- **Custom components**: when no built-in mobile component covers a requirement, ask at decision point `approve-custom-component` (`references/orchestration-contract.md`) before the plan includes a custom one.
 - **Provisioning**: mobile pages are created automatically by `create-app-section` when the `UseMobilePageDesigner` feature flag is enabled. No separate mobile page creation tool is needed. Note the flag dependency explicitly in the Business Plan.
 - **Discovery**: `get-page` returns `schema-type: "mobile"` for mobile pages. In `list-pages` and `get-app-info`, identify mobile pages by their naming suffix (`_MobileFormPage` / `_MobileListPage`) or parent template name.
 
