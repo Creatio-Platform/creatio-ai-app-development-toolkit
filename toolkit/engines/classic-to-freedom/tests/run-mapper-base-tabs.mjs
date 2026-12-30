@@ -47,14 +47,14 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
   const typed = migrate({ typedPages: [{ schema: "XServicePage", type: "Service" }],
     typedPageSchemas: { XServicePage: { entity: "X", seed: SEED, schemas: [{ pkg: "P", body: page() }] } } });
   check("base tabs: a typed page that inherits the Feed tab has its own gated row",
-    () => feedRows(typed).some((row) => /^typed:/.test(row.pageKey || "")), () => feedRows(typed));
+    () => feedRows(typed).some((row) => row.pageKey?.startsWith("typed:")), () => feedRows(typed));
   const child = migrate({ schemas: [{ pkg: "P", body: `define("XPage",[],function(){return{entitySchemaName:"X",
       details:{"Lines":{"schemaName":"LineDetail","entitySchemaName":"Line","filter":{"detailColumn":"X","masterColumn":"Id"}}},
       diff:[{operation:"insert",name:"LinesTab",parentName:"Tabs",propertyName:"tabs",values:{items:[]}},
         {operation:"insert",name:"Lines",parentName:"LinesTab",propertyName:"items",values:{itemType:2}}]};});` }],
     childPageSchemas: { Line: { entity: "Line", editPage: "LinePage", seed: SEED, schemas: [{ pkg: "P", body: page({ entity: "Line" }) }], entityColumns: { Name: "Text" } } } });
   check("base tabs: a child edit page that inherits the Feed tab has its own gated row",
-    () => feedRows(child).some((row) => /^child:/.test(row.pageKey || "")), () => ({ rows: feedRows(child), blocks: child.structure }));
+    () => feedRows(child).some((row) => row.pageKey?.startsWith("child:")), () => ({ rows: feedRows(child), blocks: child.structure }));
 
   // ---- a Feed Classic does not show ----
   const HIDDEN = {

@@ -3858,9 +3858,9 @@ check("widgets: Recommendations is inherited base-template chrome — hidden fro
 // s48 — base-seed WIDGET-CHROME gate. The Freedom base template DEFINES DCM / Feed / Timeline / Duplicates /
 // Recommendations universally, so their mere presence in the merged page is NOT proof the classic page had the
 // widget — emitting on presence leaked base chrome onto every record page AND every detail/child fold. A base
-// widget now emits ONLY with real evidence: (1) a classic (non-seed) layer contributed the container or an
-// ANCESTOR (Feed's ESNFeedContainer sits under the classic-touched ESNTab), or (2) — for DCM, which never lives
-// in the page body on a case-driven page like Applicant — the resolved on-stand `signals.dcm`.
+// widget emits on one of three grounds: (1) a classic (non-seed) layer contributed the container or an ANCESTOR,
+// (2) for DCM, which never lives in the page body on a case-driven page like Applicant, the resolved on-stand
+// `signals.dcm`, or (3) its mapping row says the base page shows it by default (the Feed).
 const chromeSeed = L("Tpl", { diff: [
   di({ name: "Tabs", itemType: 15 }),
   di({ name: "ESNTab", itemType: 0, parentName: "Tabs" }),
