@@ -3,6 +3,7 @@
 // consumer other than the Classic→Freedom migration can import. The set is reached through the paths below, the
 // way a second skill reaches it. Zero dependencies (node built-ins only).
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checker } from "../../classic-to-freedom/tests/_testkit.mjs";
@@ -131,6 +132,74 @@ console.log("\n— the module walk");
   check("walkModuleCalls does not reach a function nothing calls", () => miss.hit === false && miss.missing.length === 0, () => miss);
   const unfiled = walkModuleCalls({ modules: new Map(), aliases: ctx.aliases }, starts, () => false);
   check("walkModuleCalls names a module whose source is not filed", () => unfiled.hit === false && unfiled.missing.join() === "UsrA", () => unfiled);
+}
+
+console.log("\n— how a command-line tool is started");
+{
+  const { launchOf, runTool } = await load("processes.mjs");
+  const env = { SystemRoot: String.raw`C:\Windows` };
+  const words = ["lint-page", "--entity", 'a "b" & c'];
+  const direct = (exe, platform) => JSON.stringify(launchOf(exe, words, env, platform)) === JSON.stringify({ file: exe, args: words, options: {} });
+  check("an .exe on Windows is started directly, with its arguments untouched", () => direct(String.raw`C:\Tools\clio.exe`, "win32"));
+  check("a tool on macOS or Linux is started directly, whatever its extension", () => direct("/usr/local/bin/clio", "darwin") && direct("/opt/tools/clio.cmd", "linux"));
+
+  const lineOf = (exe, args) => launchOf(exe, args, env, "win32").args.at(-1);
+  const CLIO_CMD = String.raw`C:\Tools\clio.cmd`;
+  const viaCmd = launchOf(CLIO_CMD, ["info"], env, "win32");
+  check("a .cmd on Windows is started through the cmd.exe of the Windows folder, its command line passed as written",
+    () => viaCmd.file === String.raw`C:\Windows\System32\cmd.exe` && viaCmd.options.windowsVerbatimArguments === true
+      && viaCmd.args.slice(0, -1).join(" ") === "/d /e:on /v:off /s /c" && viaCmd.args.at(-1) === String.raw`""C:\Tools\clio.cmd" "info""`, () => viaCmd);
+  check("a .bat, and an extension in capitals, are batch files too",
+    () => [String.raw`C:\Tools\clio.bat`, String.raw`C:\Tools\CLIO.CMD`].every((exe) => launchOf(exe, [], env, "win32").args.at(-1) === `""${exe}""`));
+  check("cmd.exe is named by its full path when the environment names no Windows folder",
+    () => launchOf(CLIO_CMD, [], {}, "win32").file === String.raw`C:\Windows\System32\cmd.exe`);
+  const quoted = {
+    "a space and the characters cmd.exe reads as operators": [String.raw`C:\R & D (1)\a|b<c>d^e`, String.raw`"C:\R & D (1)\a|b<c>d^e"`],
+    "a quote is doubled": ['a "b" c', '"a ""b"" c"'],
+    "backslashes are doubled before a quote and at the end only": [String.raw`a\b\"c\\`, String.raw`"a\b\\""c\\\\"`],
+    "a percent sign names no variable": ["%PATH% 100%", '"%%cd:~,%PATH%%cd:~,% 100%%cd:~,%"'],
+    "an empty argument stays an argument": ["", '""'],
+  };
+  for (const [name, [arg, expected]] of Object.entries(quoted)) {
+    check(`an argument for a batch file is quoted: ${name}`, () => lineOf(CLIO_CMD, [arg]) === `""${CLIO_CMD}" ${expected}"`, () => lineOf(CLIO_CMD, [arg]));
+  }
+  const refuses = (arg) => { try { launchOf(CLIO_CMD, [arg], env, "win32"); return false; } catch (e) { return /line break/.test(e.message); } };
+  check("an argument with a line break or a NUL is refused for a batch file: cmd.exe would end the command there",
+    () => ["a\nwhoami", "a\r\nwhoami", "a\0b"].every(refuses));
+
+  // Every process an engine starts goes through `runTool`, so a batch file works for each of them.
+  const engines = path.join(ENGINE, "..", "..");
+  const starters = fs.readdirSync(engines).map((name) => path.join(engines, name, "engine")).filter((dir) => fs.existsSync(dir))
+    .flatMap((dir) => fs.readdirSync(dir).filter((f) => f.endsWith(".mjs")).map((f) => path.join(dir, f)))
+    .filter((file) => /["'](?:node:)?child_process["']/.test(fs.readFileSync(file, "utf8")));
+  check("processes.mjs is the only engine module that starts a process", () => starters.map((f) => path.basename(f)).join() === "processes.mjs", () => starters);
+
+  // The real cmd.exe: a batch file that hands its arguments on to a program, which answers with what it was given.
+  if (process.platform === "win32") {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "run-tool-"));
+    try {
+      const dir = path.join(base, "R & D 100% ^!(1)");
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, "echo.mjs"), "process.stdout.write(JSON.stringify(process.argv.slice(2)));\n");
+      const tool = path.join(dir, "tool.cmd");
+      fs.writeFileSync(tool, `@echo off\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\n"${process.execPath}" "%~dp0echo.mjs" %*\r\n`);
+      const given = ["lint-page", "", "two words", "a&whoami", "a|b", "<in >out", "^caret^", "(x)", "!PATH!", "%PATH%", "%", "100%", "%%", "%cd%",
+        'say "hi"', '"', '"&whoami&"', '" & whoami & "', '%PATH%"&whoami', String.raw`C:\dir with space\ `.trim(), String.raw`\\server\share\"x"\\`, "a=b,c;d", "Привіт, світе", "--flag=%TEMP%"];
+      const r = runTool(tool, given, { encoding: "utf8" });
+      check("a batch file and the program it starts get every argument as it was given",
+        () => r.status === 0 && r.stdout === JSON.stringify(given), () => ({ status: r.status, error: r.error?.message, out: r.stdout, err: r.stderr }));
+      // cmd.exe takes 8191 characters. A longer line must fail, never run with a part of the arguments.
+      const long = runTool(tool, Array.from({ length: 200 }, () => "x".repeat(60)), { encoding: "utf8" });
+      check("a command line longer than cmd.exe takes fails and starts nothing", () => !long.error && long.status !== 0 && long.stdout === "",
+        () => ({ status: long.status, error: long.error?.message, out: long.stdout?.slice(0, 200), err: long.stderr }));
+      const refused = runTool(tool, ["a\nwhoami"], { encoding: "utf8" });
+      check("an argument that cannot be passed on starts nothing and is answered as an error", () => /line break/.test(refused.error?.message) && refused.stdout === "", () => refused);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+  } else {
+    console.log("  – skipped off Windows: a batch file run by the real cmd.exe");
+  }
 }
 
 console.log(`\n=================\nPAGE-QUALITY GOLDEN: ${counts.pass} passed, ${counts.fail} failed`);
