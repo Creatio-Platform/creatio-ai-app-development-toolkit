@@ -45,12 +45,12 @@ const RELOAD_HELPER = `async function reloadData(request, name) { ${send(load("n
 
 // The recorded runs whose bulk action updates rows of a list and reloads it, with the page model the run built.
 const RECORDED = [
-  ["mbcontract-v2-recorded/modules", "UsrMbContractsV2App_FormPageModule", { PDS: "MbContract", MbContractItemDetailListDS: "MbContractItem" }, ["MbContractItemDetailListDS"]],
-  ["mbcontract-v3-recorded/modules", "UsrMbContractsV3App_FormPageModule", { PDS: "MbContract", MbContractItemDS: "MbContractItem" }, ["MbContractItemDS"]],
-  ["module-lint-v3", "UsrDemoV3App_FormPageModule", { PDS: "DemoContract", DemoContractItemDS: "DemoContractItem" }, ["DemoContractItemDS"]],
-  ["module-lint-v3", "UsrDemoV3App_ListPageModule", { PDS: "DemoContract" }, ["PDS"]],
-  ["module-lint-v4", "UsrDemoV4App_FormPageModule", { PDS: "DemoContract", DemoContractItemDS: "DemoContractItem" }, ["DemoContractItemDS"]],
-  ["module-lint-v4", "UsrDemoV4App_ListPageModule", { PDS: "DemoContract" }, ["PDS"]],
+  { dir: "mbcontract-v2-recorded/modules", module: "UsrMbContractsV2App_FormPageModule", sources: { PDS: "MbContract", MbContractItemDetailListDS: "MbContractItem" }, lists: ["MbContractItemDetailListDS"] },
+  { dir: "mbcontract-v3-recorded/modules", module: "UsrMbContractsV3App_FormPageModule", sources: { PDS: "MbContract", MbContractItemDS: "MbContractItem" }, lists: ["MbContractItemDS"] },
+  { dir: "module-lint-v3", module: "UsrDemoV3App_FormPageModule", sources: { PDS: "DemoContract", DemoContractItemDS: "DemoContractItem" }, lists: ["DemoContractItemDS"] },
+  { dir: "module-lint-v3", module: "UsrDemoV3App_ListPageModule", sources: { PDS: "DemoContract" }, lists: ["PDS"] },
+  { dir: "module-lint-v4", module: "UsrDemoV4App_FormPageModule", sources: { PDS: "DemoContract", DemoContractItemDS: "DemoContractItem" }, lists: ["DemoContractItemDS"] },
+  { dir: "module-lint-v4", module: "UsrDemoV4App_ListPageModule", sources: { PDS: "DemoContract" }, lists: ["PDS"] },
 ];
 
 export function runListReloadChecks({ check, renderVerify, result, opts, fixtures }) {
@@ -63,18 +63,18 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
   cases("reported", [
     ["the rows are updated in turn, then the list is reloaded", inForm(`const ids = await read(request);\n${EACH_ROW}\n${RELOAD}`)],
     ["the update sits in another function, as a run writes the action", inForm(`const outcome = await deactivateItems(ids);\nif (outcome.failed) { await tell(request, outcome); }\n${RELOAD}`, DEACTIVATE)],
-    ["the load parameters are kept", inForm(`${EACH_ROW}\n${send(load(`"ItemsDS"`, `config: { loadType: "reload", useLastLoadParameters: true }`))}`)],
-    ["the reload is a `refreshDataConfig` that names the list", inForm(`${EACH_ROW}\n${REFRESH(`["ItemsDS"]`)}`)],
+    ["the load parameters are kept", inForm(`${EACH_ROW}\n${send(load('"ItemsDS"', 'config: { loadType: "reload", useLastLoadParameters: true }'))}`)],
+    ["the reload is a `refreshDataConfig` that names the list", inForm(`${EACH_ROW}\n${REFRESH('["ItemsDS"]')}`)],
     ["the rows are updated at once", inForm(`${MODEL}\nawait Promise.allSettled(ids.map((id) => model.update({ UsrIsActive: false }, ${BY_ID})));\n${RELOAD}`)],
     ["the updating callback returns its call", inForm(`${MODEL}\nawait Promise.all(ids.map((id) => { return model.update({ UsrIsActive: false }, ${BY_ID}); }));\n${RELOAD}`)],
-    ["the reload follows in `then`", inForm(`${MODEL}\nreturn model.update({ UsrIsActive: false }, ${BY_ID}).then(() => { return sdk.HandlerChainService.instance.process(${load(`"ItemsDS"`)}); });`)],
+    ["the reload follows in `then`", inForm(`${MODEL}\nreturn model.update({ UsrIsActive: false }, ${BY_ID}).then(() => { return sdk.HandlerChainService.instance.process(${load('"ItemsDS"')}); });`)],
     ["in a page handler", reloads({ main: page(`${EACH_ROW}\n${RELOAD}`) })],
     ["the object and the list are constants", inForm(`const model = await sdk.Model.create(ITEM);\n${UPDATE}\n${send(load("ITEMS"))}`, `const ITEM = "UsrDocItem"; const ITEMS = "ItemsDS";`)],
     ["the model is created in the call", inForm(`await (await sdk.Model.create("UsrDocItem")).update({ UsrIsActive: false }, ${BY_ID});\n${RELOAD}`)],
     ["one of the lists a loop reloads", inForm(`${EACH_ROW}\nfor (const name of ["NotesDS", "ItemsDS"]) { ${send(load("name"))} }`)],
-    ["the request holds a key of the run's own", inForm(`${EACH_ROW}\n${send(load(`"ItemsDS"`, `config: { loadType: "reload" }, [FLAG]: true`))}`, `const FLAG = "usrSkipTotals";`)],
-    ["the list is the page's primary data source", reloads({ main: { ...page(), schemaName: "UsrDoc_ListPage", deps: JSON.stringify(["@creatio-devkit/common", "UsrDoc_ListPageModule"]), ...pageModel({ PDS: "UsrDocItem" }, ["PDS"]) } }, { UsrDoc_ListPageModule: define("UsrDoc_ListPageModule", [], "", `async function act(request) {\n${EACH_ROW}\n${send(load(`"PDS"`))}\n}`, "{ act }") })],
-    ["a shared module names the page's primary list itself", reloads({ main: { ...page("await shared.close(ids, request);"), ...pageModel({ PDS: "UsrDocItem" }, ["PDS"]) } }, { ...formModule(""), [SHARED]: define(SHARED, [], "", `async function close(ids, request) {\n${EACH_ROW}\n${send(load(`"PDS"`))}\n}`, "{ close }") })],
+    ["the request holds a key of the run's own", inForm(`${EACH_ROW}\n${send(load('"ItemsDS"', 'config: { loadType: "reload" }, [FLAG]: true'))}`, `const FLAG = "usrSkipTotals";`)],
+    ["the list is the page's primary data source", reloads({ main: { ...page(), schemaName: "UsrDoc_ListPage", deps: JSON.stringify(["@creatio-devkit/common", "UsrDoc_ListPageModule"]), ...pageModel({ PDS: "UsrDocItem" }, ["PDS"]) } }, { UsrDoc_ListPageModule: define("UsrDoc_ListPageModule", [], "", `async function act(request) {\n${EACH_ROW}\n${send(load('"PDS"'))}\n}`, "{ act }") })],
+    ["a shared module names the page's primary list itself", reloads({ main: { ...page("await shared.close(ids, request);"), ...pageModel({ PDS: "UsrDocItem" }, ["PDS"]) } }, { ...formModule(""), [SHARED]: define(SHARED, [], "", `async function close(ids, request) {\n${EACH_ROW}\n${send(load('"PDS"'))}\n}`, "{ close }") })],
     ["the page model is the diff of a page body", inForm(`${EACH_ROW}\n${RELOAD}`, "", {
       modelConfig: JSON.stringify([{ operation: "merge", path: [], values: { primaryDataSourceName: "PDS" } }, { operation: "merge", path: ["dataSources"], values: { ItemsDS: DOC_MODEL.modelConfig.dataSources.ItemsDS } }]),
       viewModelConfig: JSON.stringify([{ operation: "merge", path: ["attributes"], values: { ItemsDS_List: DOC_MODEL.viewModelConfig.attributes.ItemsDS_List } }]) })],
@@ -92,7 +92,7 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
     ["that reloads, of the shared module", viaShared(RELOAD_HELPER, "{ reloadData }", `${EACH_ROW}\nawait shared.reloadData(request, "ItemsDS");`)],
     ["that updates, of the shared module", viaShared(DEACTIVATE, "{ deactivateItems }", `await shared.deactivateItems(ids);\n${RELOAD}`)],
     ["that gets the object", viaShared(`async function setInactive(entity, ids) { const model = await sdk.Model.create(entity); for (const id of ids) { ${UPDATE} } }`, "{ setInactive }", `await shared.setInactive("UsrDocItem", ids);\n${RELOAD}`)],
-    ["that only sends the request it gets", viaShared(`function send(request, more) { return sdk.HandlerChainService.instance.process({ ...more, $context: request.$context }); }`, "{ send }", `${EACH_ROW}\nawait shared.send(request, ${load(`"ItemsDS"`)});`)],
+    ["that only sends the request it gets", viaShared(`function send(request, more) { return sdk.HandlerChainService.instance.process({ ...more, $context: request.$context }); }`, "{ send }", `${EACH_ROW}\nawait shared.send(request, ${load('"ItemsDS"')});`)],
     ["that updates and reloads what it gets", viaShared(`async function setInactive(request, entity, ids, name) { const model = await sdk.Model.create(entity); for (const id of ids) { ${UPDATE} } ${send(load("name"))} }`, "{ setInactive }", `await shared.setInactive(request, "UsrDocItem", ids, "ItemsDS");`)],
     ["two helpers deep", viaShared(`${RELOAD_HELPER} async function reloadItems(request) { await reloadData(request, "ItemsDS"); }`, "{ reloadItems }", `await deactivateItems(ids);\nawait shared.reloadItems(request);`, DEACTIVATE)],
   ], once);
@@ -105,24 +105,24 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
   cases("not reported", [
     ["no reload follows", inForm(EACH_ROW)],
     ["the list is reloaded before the update", inForm(`${RELOAD}\n${EACH_ROW}`)],
-    ["another list is reloaded", inForm(`${EACH_ROW}\n${send(load(`"NotesDS"`))}`)],
+    ["another list is reloaded", inForm(`${EACH_ROW}\n${send(load('"NotesDS"'))}`)],
     ["another list is reloaded through the shared helper", viaShared(RELOAD_HELPER, "{ reloadData }", `${EACH_ROW}\nawait shared.reloadData(request, "NotesDS");`)],
-    ["a refresh names another list", inForm(`${EACH_ROW}\n${REFRESH(`["NotesDS"]`)}`)],
+    ["a refresh names another list", inForm(`${EACH_ROW}\n${REFRESH('["NotesDS"]')}`)],
     ["a process changes the rows", inForm(`${RUN_PROCESS}\n${RELOAD}`)],
     ["a service changes the rows", inForm(`const http = new sdk.HttpClientService();\nawait http.post("/rest/UsrItems/Close", { ids });\n${RELOAD}`)],
     ["a process runs between the update and the reload", inForm(`${EACH_ROW}\n${RUN_PROCESS}\n${RELOAD}`)],
     ["a helper calls a service between the update and the reload", inForm(`${EACH_ROW}\nawait recalculate(ids);\n${RELOAD}`, `async function recalculate(ids) { const http = new sdk.HttpClientService(); await http.post("/rest/UsrItems/Sum", { ids }); }`)],
-    ["the record the page shows is updated, not a list", inForm(`const model = await sdk.Model.create("UsrDoc");\n${UPDATE}\n${send(load(`"PDS"`))}`)],
+    ["the record the page shows is updated, not a list", inForm(`const model = await sdk.Model.create("UsrDoc");\n${UPDATE}\n${send(load('"PDS"'))}`)],
     ["the update and the reload are two branches", inForm(`if (request.all) { ${EACH_ROW} } else { ${RELOAD} }`)],
     ["the branch with the update returns", inForm(`if (ids.length) { ${EACH_ROW} return; }\n${RELOAD}`)],
     ["the updating path returns through a `finally`", inForm(`try { if (request.all) { ${EACH_ROW} return; } } finally { done(); }\n${RELOAD}`)],
     ["the list is reloaded only when the update fails", inForm(`try { ${EACH_ROW} } catch (e) { ${RELOAD} }`)],
     ["the update sits in a function nobody calls here", inForm(RELOAD, DEACTIVATE)],
-    ["the next rows are loaded, not the whole list", inForm(`${EACH_ROW}\n${send(load(`"ItemsDS"`, `config: { loadType: "load" }`))}`)],
-    ["a shared module reloads the primary data source, which every page names the same", reloads({ main: { ...page("await shared.log(request);"), ...pageModel({ PDS: "UsrDocItem" }, ["PDS"]) } }, { ...formModule(""), [SHARED]: define(SHARED, [], "", `async function post(request) {\n${EACH_ROW}\n${send(load(`"PDS"`))}\n}`, "{ post }") })],
-    ["the request says no load type", inForm(`${EACH_ROW}\n${send(load(`"ItemsDS"`, "config: { useLastLoadParameters: true }"))}`)],
+    ["the next rows are loaded, not the whole list", inForm(`${EACH_ROW}\n${send(load('"ItemsDS"', 'config: { loadType: "load" }'))}`)],
+    ["a shared module reloads the primary data source, which every page names the same", reloads({ main: { ...page("await shared.log(request);"), ...pageModel({ PDS: "UsrDocItem" }, ["PDS"]) } }, { ...formModule(""), [SHARED]: define(SHARED, [], "", `async function post(request) {\n${EACH_ROW}\n${send(load('"PDS"'))}\n}`, "{ post }") })],
+    ["the request says no load type", inForm(`${EACH_ROW}\n${send(load('"ItemsDS"', "config: { useLastLoadParameters: true }"))}`)],
     ["another case of the `switch` reloads", inForm(`switch (request.kind) { case "one": ${EACH_ROW} break; default: ${RELOAD} }`)],
-    ["explicit parameters choose the rows", inForm(`${EACH_ROW}\n${send(load(`"ItemsDS"`, `config: { loadType: "reload" }, parameters: [filter]`))}`)],
+    ["explicit parameters choose the rows", inForm(`${EACH_ROW}\n${send(load('"ItemsDS"', 'config: { loadType: "reload" }, parameters: [filter]'))}`)],
     ["another object's `update`", inForm(`await new sdk.SysSettingsService().update({ code: "UsrLast", value: 1 });\n${RELOAD}`)],
     ["rows are only read", inForm(`${MODEL}\nconst rows = await model.load({ attributes: ["Id"] });\n${RELOAD}`)],
     ["the object is computed", inForm(`const model = await sdk.Model.create(entityOf(request));\n${UPDATE}\n${RELOAD}`)],
@@ -138,7 +138,7 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
   check("list reload: one finding when two pages give the name to lists of the same object", () => once(agreed), () => agreed);
 
   // ---- the code of recorded runs ----
-  for (const [dir, module, sources, lists] of RECORDED) {
+  for (const { dir, module, sources, lists } of RECORDED) {
     const folder = path.join(fixtures, dir);
     const modules = Object.fromEntries(fs.readdirSync(folder).filter((f) => f.endsWith(".js")).map((f) => [f.slice(0, -3), fs.readFileSync(path.join(folder, f), "utf8")]));
     const found = reloads({ main: { schemaName: module.replace(/Module$/, ""), args: "(sdk, own)", deps: JSON.stringify(["@creatio-devkit/common", module]), handlers: handlers("await own.act(request);"), ...pageModel(sources, lists) } }, modules);

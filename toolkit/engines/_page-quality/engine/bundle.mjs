@@ -366,9 +366,9 @@ function registeredNames(v) {
 // source, or the operations of a page body's diff; of a diff only what it merges or inserts is read.
 export function pageDataOf(entry) {
   const { primaryDataSourceName, dataSources } = modelObject(entry?.modelConfig);
-  const lists = Object.values(modelObject(entry?.viewModelConfig).attributes || {}).filter((a) => a?.isCollection).map((a) => a.modelConfig?.path);
+  const lists = new Set(Object.values(modelObject(entry?.viewModelConfig).attributes || {}).filter((a) => a?.isCollection).map((a) => a.modelConfig?.path));
   return { primaryName: typeof primaryDataSourceName === "string" ? primaryDataSourceName : null,
-    dataSources: Object.entries(dataSources || {}).map(([name, ds]) => [name, (lists.includes(name) && ds?.config?.entitySchemaName) || null]) };
+    dataSources: Object.entries(dataSources || {}).map(([name, ds]) => [name, (lists.has(name) && ds?.config?.entitySchemaName) || null]) };
 }
 
 function modelObject(model) {
