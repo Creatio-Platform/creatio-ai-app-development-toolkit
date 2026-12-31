@@ -249,6 +249,24 @@ writing a new walker each time:
 })();
 ```
 
+## The same record before and after an action that reloads the page
+
+An action that writes data and then refreshes the page (post, approve, recalculate, cancel) can leave ANOTHER record
+on the page: a reload that loses its load parameters reads the first record of the object, and the next save goes
+into that one. The URL keeps the `Id` of the record that was opened, so the URL proves nothing. Whenever a check
+clicks such an action, compare the record itself:
+
+1. Open a record that is NOT the first of its object — on the first one the defect does not show.
+2. Before the click, note its `Id` and the values that identify it (name, number).
+3. After the page has refreshed, read those values from the page again. With the request hook, also read the last
+   `SelectQuery` of the page's entity: its response row has the same `Id`. With `page-smoke`, the read before the
+   `click` and the reply of the `click` both list the `fields`.
+
+A different value the action does not set, or a different `Id`, is a defect of the page, and nothing is saved on it.
+Fix the reload as the clio guide `page-schema-handlers` says for `crt.LoadDataRequest`, then check again. `--verify`
+reports the code form of it on the `record-reload-loses-parameters` row. Record the two values in the task's
+`Browser checks:` line.
+
 ## When the check script fails, not the page
 
 A script that clicks or reads through a browser surface fails for reasons of its own. Each of these cost one

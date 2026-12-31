@@ -82,6 +82,27 @@ def dispatch_rows():
     return rows
 
 
+class ReloadingActionTests(unittest.TestCase):
+    """A check that clicks an action which reloads the page compares the record itself."""
+
+    def setUp(self):
+        self.text = flat(section(read(BROWSER_CHECK), "## The same record before and after", "\n## "))
+
+    def test_the_record_is_compared_by_id_and_identifying_values(self):
+        self.assertIn("note its `Id` and the values that identify it", self.text)
+        self.assertIn("read those values from the page again", self.text)
+
+    def test_the_url_is_not_taken_as_proof(self):
+        self.assertIn("the URL proves nothing", self.text)
+
+    def test_the_record_opened_is_not_the_first_one(self):
+        self.assertIn("NOT the first of its object", self.text)
+
+    def test_the_rule_is_pointed_at_and_the_lint_row_is_named(self):
+        self.assertIn("`page-schema-handlers`", self.text)
+        self.assertIn("`record-reload-loses-parameters`", self.text)
+
+
 class OneCheckPerTaskTests(unittest.TestCase):
     def setUp(self):
         self.text = flat(read(EXECUTION))
