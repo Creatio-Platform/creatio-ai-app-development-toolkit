@@ -801,7 +801,8 @@ pages with their `Check on stand` lines and the recorded `Browser:` answer: pres
 page nobody opened after a save is work for the user now, not a footnote. Its *Exercised in a browser*
 section lists every page that does report a check, with the count and the build agent's own words for
 what each check answered, quoted from the task that made the check after the page's last save. Tasks reporting more than
-two checks are listed under *Browser checks over the cap*; that is a warning, not a red verdict.
+two checks are listed under *Browser checks over the cap*; that is a warning, not a red verdict. *Layout not confirmed*
+lists the pages whose block heights nobody measured or that came back stretched; it does not change the verdict, so tell the user.
 The engine copies `name` from each page's `bundle.json` into the payload as `schemaName` — that is
 how the report names the pages. Where the ledger and the built page disagree — a task `done` while
 the table names a MISSING row, or the reverse — the stand is right: re-open the task whose rows that

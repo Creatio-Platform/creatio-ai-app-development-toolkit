@@ -145,6 +145,57 @@ Where the surface lists network requests together with their bodies (e.g. `read_
 answers the same questions without the hook; the hook works on every surface that runs page script. When the
 console or a missing request says the page did not render, the order below takes over.
 
+## Measure the block heights
+
+A block higher than its fields leaves an empty area under them and pushes the next block down. The page renders
+without an error, so nothing above shows it. `--verify` reads the row sizes off the saved schema; what the running
+page makes of them is measured here, with one DOM read inside the task's one check, once the page shows its data.
+A measurement, not a look: a script returns the same numbers every time, and a screenshot costs more.
+
+```js
+(function () {
+  const TOLERANCE = 48; // one block's bottom padding and one row gap
+  const CONTAINERS = ['crt-grid', 'crt-flex'];
+  const kids = (el) => [...el.children, ...(el.shadowRoot ? el.shadowRoot.children : [])];
+  const all = (el) => kids(el).flatMap((k) => [k, ...all(k)]);
+  const box = (el) => el.getBoundingClientRect();
+  const nameOf = (el) => el.getAttribute('element-name') || el.getAttribute('data-item-marker');
+  // what fills the block: elements with nothing inside; an empty DIV is a stretched wrapper, not content
+  const leaves = (el) => all(el).filter((e) => !kids(e).length && box(e).height > 0
+    && (e.tagName !== 'DIV' || e.textContent.trim()));
+  const cellsOf = (grid) => kids(grid).map((el) => ({ el, box: box(el), leaves: leaves(el) }))
+    .filter((c) => c.box.height > 0 && c.leaves.length)
+    .map((c) => ({ ...c, content: Math.max(...c.leaves.map((l) => box(l).bottom)) }))
+    .map((c) => ({ ...c, empty: Math.round(c.box.bottom - c.content) }));
+  const sameRow = (a, b) => a.box.top < b.box.bottom - 1 && b.box.top < a.box.bottom - 1;
+  let measured = 0;
+  const stretched = [];
+  for (const grid of all(document.documentElement).filter((e) => CONTAINERS.includes(e.tagName.toLowerCase()))) {
+    const cells = cellsOf(grid);
+    const end = Math.max(...cells.map((c) => c.box.bottom));
+    for (const c of cells.filter((x) => x.box.bottom < end - 1)) {
+      measured++;
+      // a block as high as a taller neighbour in its row is not stretched
+      if (cells.some((n) => sameRow(c, n) && n.empty <= TOLERANCE)) continue;
+      const named = [c.el, ...all(c.el)].find(nameOf);
+      stretched.push(`${named ? nameOf(named) : 'unnamed block'} ${Math.round(c.box.height)}px, ${c.empty}px of it empty`);
+    }
+  }
+  if (!measured) return 'nothing measured: no block above another one was found';
+  return stretched.length ? `STRETCHED: ${stretched.join('; ')}` : `${measured} blocks, none stretched`;
+})();
+```
+
+- **`STRETCHED: …`** is a defect. Set `"rows": "minmax(max-content, 32px)"` on the grid that holds the named block (on
+  `PageWithAreaFreedomTemplate` that is `CardContentWrapper`), and confirm it in the second check.
+- **`N blocks, none stretched`** closes the check.
+- **`nothing measured`** is not a pass: the page has one block, or it had not rendered yet. Say which.
+
+Copy the answer into the task's `## Notes`: `Layout check: measured — <the answer>`. `page-smoke` reports fields and
+buttons, not sizes, so a run on it writes `Layout check: not checked — page-smoke cannot measure sizes`; a run with no
+browser, or a page that did not open, writes `not checked` with that reason. The result report lists every page whose
+answer is not `none stretched`, so copy the answer word for word.
+
 ## The order: console, then error boundary, then structure
 
 **1. READ THE CONSOLE FIRST.** A Freedom page that fails to render almost always says why, once, in the console,
