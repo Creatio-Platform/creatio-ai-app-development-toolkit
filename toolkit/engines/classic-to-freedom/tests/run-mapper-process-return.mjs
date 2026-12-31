@@ -7,7 +7,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import vm from "node:vm";
 import { assembleBuilt, PROCESS_FILE } from "../engine/assemble.mjs";
 
 const PROCESS = "MbApproveContractProcess";
@@ -119,13 +118,14 @@ export async function runProcessReturnChecks({ check, runMigration, renderVerify
     () => at("crt.SaveRecordRequest") > 0 && at("crt.SaveRecordRequest") < at("model.load") && at("model.load") < at("crt.RunBusinessProcessRequest"), () => recipeStart);
 
   // The start of the recipe, run on one record: what it sends, in order, and whether the process started.
-  const START = vm.runInNewContext(`(sdk) => { ${recipeStart} return startApproval; }`);
+  const startModule = `export const startOf = (sdk) => { ${recipeStart} return startApproval; };`;
+  const { startOf } = await import(`data:text/javascript,${encodeURIComponent(startModule)}`);
   const startOn = async ({ mode = "update", unsaved = false, canSave = true, approved = false, answer = { success: true } }) => {
     const sent = [], state = { Id: "1", PrimaryModelMode: mode, HasUnsavedData: unsaved };
     const answers = { "crt.SaveRecordRequest": canSave, "crt.RunBusinessProcessRequest": answer };
     const sdk = { ModelParameterType: {}, HandlerChainService: { instance: { process: async ({ type }) => { sent.push(type.split(".")[1].replace("Request", "")); return answers[type]; } } },
       Model: { create: async () => ({ load: async () => { sent.push("read"); return [{ MbApproved: approved }]; } }) } };
-    await START(sdk)({ $context: { ...state, set: async (name, value) => { state[name] = value; } }, scopes: [] });
+    await startOf(sdk)({ $context: { ...state, set: async (name, value) => { state[name] = value; } }, scopes: [] });
     return `${sent.join()}${state.UsrProcessStarted ? " reloads" : ""}`;
   };
   const CASES = [
@@ -137,9 +137,9 @@ export async function runProcessReturnChecks({ check, runMigration, renderVerify
     ["an approved record is refused", { approved: true }, "read"],
     ["a failed start keeps the reload on", { answer: undefined }, "read,RunBusinessProcess reloads"],
   ];
-  for (const [what, record, want] of CASES) {
+  for (const [title, record, want] of CASES) {
     const got = await startOn(record);
-    check(`process return: in the recipe ${what}`, () => got === want, () => got);
+    check("process return: in the recipe " + title, () => got === want, () => got);
   }
 
   // ---- the values the Classic code checks are read from the database

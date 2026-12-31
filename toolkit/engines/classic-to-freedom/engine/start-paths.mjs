@@ -282,8 +282,8 @@ const VALUE_ACCESS = new Set(["get", "set"]);
 // `calls` whose result it waits for. The name of a value the code already has (`$context.get("X")`, `row["X"]`) is no string
 // it asks for.
 class Facts {
-  constructor(ctx, active = new Set(), budget = { left: MAX_STEPS }) {
-    Object.assign(this, { ctx, active, budget, strings: new Set(), names: new Set(), calls: new Set(), seen: new Map() });
+  constructor(ctx, parent = null) {
+    Object.assign(this, { ctx, active: new Set(parent?.active), budget: parent?.budget || { left: MAX_STEPS }, strings: new Set(), names: new Set(), calls: new Set(), seen: new Map() });
   }
 
   hold(value) { stringsIn(value, this.ctx).forEach((s) => this.strings.add(s)); }
@@ -331,7 +331,7 @@ class Facts {
   runWays(ways, awaited = true) {
     if (ways.length === 1) return this.runWay(ways[0], awaited);
     const [first, ...others] = ways.map((way) => {
-      const facts = new Facts(this.ctx, new Set(this.active), this.budget);
+      const facts = new Facts(this.ctx, this);
       facts.runWay(way, awaited);
       return facts;
     });
