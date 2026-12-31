@@ -1151,14 +1151,16 @@ function returnsFalseOnly(fn) {
 // the body itself counts, and only while no statement before it can leave the method: a key removed under a condition
 // is still there for some records.
 function keysAlwaysRemoved(fn) {
-  const keys = [];
-  for (const st of fn.body?.type === "BlockStatement" ? fn.body.body : []) {
-    const call = st.type === "ExpressionStatement" ? st.expression : null;
-    const key = call?.type === "CallExpression" && call.callee.property?.name === "removeByKey" ? firstStringArg(call) : null;
-    if (key) keys.push(key);
-    if (canLeaveMethod(st)) break;
-  }
-  return keys;
+  const statements = fn.body?.type === "BlockStatement" ? fn.body.body : [];
+  const removals = statements.map((st, i) => ({ i, key: removedKey(st) })).filter((r) => r.key);
+  // Almost no body removes a key, so the walk for an exit runs only on one that does.
+  if (!removals.length) return [];
+  const exit = statements.findIndex(canLeaveMethod);
+  return removals.filter((r) => exit < 0 || r.i <= exit).map((r) => r.key);
+}
+function removedKey(statement) {
+  const call = statement.type === "ExpressionStatement" ? statement.expression : null;
+  return call?.type === "CallExpression" && call.callee.property?.name === "removeByKey" ? firstStringArg(call) : null;
 }
 function canLeaveMethod(statement) {
   let leaves = false;

@@ -374,8 +374,7 @@ function widgetSource(w, formTemplate = null) {
 function widgetRegion(w, regionOf) {
   if (w.placement === "tab-next-to-feed") return "Tab · Next steps (new)";
   if (w.regionCaption) return `Tab · ${esc(w.regionCaption)}`;
-  if (!w.region || w.region === HEADER_TOP_REGION) return HEADER_TOP_REGION;
-  const region = regionOf(w.region);
+  const region = regionOf(w.region || HEADER_TOP_REGION);
   return /^(?:Tab|Side profile|Header)\b/.test(region) ? region : `Tab · ${region}`;
 }
 function rowsForWidgets(widgets, dcmActive, regionOf, formTemplate = null) {
@@ -2719,12 +2718,11 @@ function buildLayoutGroupRows(cs, regionOf) {
   // on-stand" while the same fields and grids stood confirmed on the page as a whole.
   const add = (region, label, extra = {}) => {
     const k = top(region);
-    if (!byRegion.has(k)) { byRegion.set(k, { fields: 0, names: [], lists: 0, widgets: [], onlyHere: [], items: [], ownRow: 0 }); order.push(k); }
+    if (!byRegion.has(k)) { byRegion.set(k, { fields: 0, names: [], lists: 0, widgets: [], items: [], ownRow: 0 }); order.push(k); }
     const e = byRegion.get(k);
     if (label) e.items.push(label); else { e.fields++; if (extra.name) e.names.push(extra.name); }
     if (extra.list) e.lists++;
     if (extra.widgetType) e.widgets.push(extra.widgetType);
-    if (extra.onlyHere && extra.widgetType) e.onlyHere.push(extra.widgetType);
     if (extra.ownRow) e.ownRow++;
   };
   for (const f of (cs.viewConfigDiff || []).filter(isField)) add(regionOf(f.parentName), null, { name: f.name });
@@ -2746,15 +2744,13 @@ function buildLayoutGroupRows(cs, regionOf) {
     // A tab row also carries its fields' element names (the Fields row's identity), so a built tab whose caption
     // differs from the plan's can still be recognised by what it holds.
     const names = region === "tab" && e.names.length ? { names: e.names } : {};
-    const onlyHere = region === "tab" && e.onlyHere.length ? { onlyHere: e.onlyHere } : {};
-    const vk = region ? { type: "layout", region, caption, fields: e.fields, ...names, lists: e.lists, widgets: e.widgets.filter(Boolean), ...onlyHere } : undefined;
+    const vk = region ? { type: "layout", region, caption, fields: e.fields, ...names, lists: e.lists, widgets: e.widgets.filter(Boolean) } : undefined;
     return { deliverableId: `layout:${k}`, label: `${k} — ${parts.join(" · ")}`, ...(vk ? { vk } : {}), ...info };
   });
 }
 // How a Layout row checks a widget. A standard feature (the Feed) has a gated row of its own (`gatedFeatures`), and
-// only that row asks for the component: a decision not to build it then closes everything that waits for it. A widget
-// with no gated row anywhere (`onlyHere`, every one but the case widgets) is missed by nothing else when it is absent.
-const widgetCheck = (w) => (widgetFeature(w.widget) ? { ownRow: true } : { widgetType: layoutWidgetType(w), onlyHere: w.signal !== "dcm" });
+// only that row asks for the component: a decision not to build it then closes everything that waits for it.
+const widgetCheck = (w) => (widgetFeature(w.widget) ? { ownRow: true } : { widgetType: layoutWidgetType(w) });
 // The Freedom component a Layout widget resolves to on the built page — the mapping row's `freedom` when it names
 // a component, else inferred from the widget's own name. What the `layout` vk looks for in the region.
 const LAYOUT_WIDGET_TYPE = [[/progress/i, "crt.EntityStageProgressBar"], [/feed|esn/i, "crt.Feed"], [/next steps/i, "crt.NextSteps"],
@@ -6452,6 +6448,8 @@ export function resolveLayoutVk(vk, ctx) {
   }
   return resolveLayoutTab(vk, ctx, judge);
 }
+// The case widgets have gated rows of their own (`buildCoverageRows`), so a Layout row does not report them absent.
+const CASE_WIDGETS = new Set(["crt.EntityStageProgressBar", "crt.NextSteps"]);
 // The tab branch of resolveLayoutVk, extracted so the parent stays under Sonar's cognitive-complexity ceiling.
 // `judge` is the parent's closure (it reads vk.fields/lists/widgets), passed in unchanged.
 function resolveLayoutTab(vk, ctx, judge) {
@@ -6481,7 +6479,7 @@ function resolveLayoutTab(vk, ctx, judge) {
     : tabs.filter((c) => c.type !== "crt.TabPanel" && unclaimed(c) && size(c) === wantCount && judge(c, "")[2] === "ok");
   if (fits.length === 1) return claim(fits[0], " (matched by content — its caption did not word-match)");
   // 4. A widget no other row asks for, and it is nowhere on the page: the page lacks it, whichever tab was meant.
-  const absent = (vk.onlyHere || []).filter((w) => !ctx.ops.some((o) => o.type === w));
+  const absent = (vk.widgets || []).filter((w) => !CASE_WIDGETS.has(w) && !ctx.hasType(w));
   if (absent.length) return ["⚠ verify", `no ${absent.join(", no ")} on the built page`, "unverified"];
   // 5. No match: which tab holds these is a placement fact to confirm on the stand, not a machine failure that
   // spawns a repair against a correctly built page. The page-wide Fields / Related-lists rows still gate whether

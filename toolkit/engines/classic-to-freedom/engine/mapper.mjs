@@ -3190,14 +3190,15 @@ function widgetDecisionTail(w, base) {
 }
 
 // Whether the page's code takes the tab away for every record: the method the base page asks about it answers with
-// nothing or false, or `initTabs` removes its key. A top `initTabs` that calls `this.callParent` runs the one below too.
+// nothing or false, or `initTabs` removes its key. A top `initTabs` that calls `this.callParent` runs the one below too,
+// a base-template layer included: what it removes is not on the screen either, so `bodiesRun` stops too early here.
 function tabTakenAway(methods, tab) {
   const methodOf = (name) => methods.find((m) => m.name === name);
   const visibleBy = tab.visibleBy ? methodOf(tab.visibleBy)?.facts : null;
   if (visibleBy && (visibleBy.returnsFalse || visibleBy.isEmpty || /(?:^|\.)emptyFn$/.test(visibleBy.externalRef || ""))) return true;
   for (const { facts } of methodOf("initTabs")?.layers || []) {
     if (facts?.removesKeys?.includes(tab.name)) return true;
-    if (!facts?.calls.some((c) => /(?:^|\.)callParent$/.test(c))) return false;
+    if (!facts?.calls.some((c) => CALL_PARENT_RX.test(c))) return false;
   }
   return false;
 }

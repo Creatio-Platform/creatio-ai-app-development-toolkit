@@ -76,6 +76,9 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
     () => widgets(movedAway).includes("Feed (ESN)") && feedRows(movedAway).length === 1, () => ({ widgets: widgets(movedAway), rows: feedRows(movedAway) }));
 
   // ---- a Feed Classic does not show ----
+  const initTabs = (body) => `initTabs:function(){this.callParent(arguments);${body}}`;
+  const takeOut = (key) => `this.get("TabsCollection").removeByKey("${key}");`;
+  const takenOut = initTabs(takeOut("ESNTab"));
   const HIDDEN = {
     "removes the tab": { diff: `{operation:"remove",name:"ESNTab"}` },
     "removes the feed container": { diff: `{operation:"remove",name:"ESNFeedContainer"}` },
@@ -85,8 +88,8 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
     "empties the tab's visibility method": { methods: "getEsnTabVisible:Terrasoft.emptyFn" },
     "removes the feed module": { diff: `{operation:"remove",name:"ESNFeed"}` },
     "hides the feed module": { diff: `{operation:"merge",name:"ESNFeed",values:{visible:false}}` },
-    "takes the tab out of the tab collection": { methods: `initTabs:function(){this.callParent(arguments);var tabs=this.get("TabsCollection");tabs.removeByKey("ESNTab");}` },
-    "takes the tab out of the collection it reads in place": { methods: `initTabs:function(){this.callParent(arguments);this.get("TabsCollection").removeByKey("ESNTab");}` },
+    "takes the tab out of the tab collection": { methods: initTabs(`var tabs=this.get("TabsCollection");tabs.removeByKey("ESNTab");`) },
+    "takes the tab out of the collection it reads in place": { methods: takenOut },
   };
   for (const [how, own] of Object.entries(HIDDEN)) {
     const r = migrate({}, own);
@@ -97,18 +100,17 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
   check("base tabs: a visibility method that decides at run time keeps the Feed row",
     () => feedRows(conditional).length === 1, () => feedRows(conditional));
   const KEPT = {
-    "takes the Feed tab out only under a condition": `initTabs:function(){this.callParent(arguments);if(this.get("IsClosed")){this.get("TabsCollection").removeByKey("ESNTab");}}`,
-    "may leave before it takes the Feed tab out": `initTabs:function(){this.callParent(arguments);if(!this.get("IsClosed")){return;}this.get("TabsCollection").removeByKey("ESNTab");}`,
-    "takes another tab out": `initTabs:function(){this.callParent(arguments);this.get("TabsCollection").removeByKey("HistoryTab");}`,
+    "takes the Feed tab out only under a condition": initTabs(`if(this.get("IsClosed")){${takeOut("ESNTab")}}`),
+    "may leave before it takes the Feed tab out": initTabs(`if(!this.get("IsClosed")){return;}${takeOut("ESNTab")}`),
+    "takes another tab out": initTabs(takeOut("HistoryTab")),
   };
   for (const [how, methods] of Object.entries(KEPT)) {
     const r = migrate({}, { methods });
     check(`base tabs: a page that ${how} keeps the Feed row`, () => feedRows(r).length === 1, () => feedRows(r));
   }
-  const takenOut = `initTabs:function(){this.callParent(arguments);this.get("TabsCollection").removeByKey("ESNTab");}`;
   const layered = (top) => migrate({ schemas: [{ pkg: "P", body: page({ methods: takenOut }) }, { pkg: "Q", body: page({ methods: top }) }] });
   check("base tabs: a tab one layer takes out stays out when the layer above calls it",
-    () => feedRows(layered("initTabs:function(){this.callParent(arguments);this.x();}")).length === 0);
+    () => feedRows(layered(initTabs("this.x();"))).length === 0);
   check("base tabs: a tab one layer takes out is back when the layer above replaces the method",
     () => feedRows(layered("initTabs:function(){this.x();}")).length === 1);
   const movedOut = migrate({}, { ...moved, methods: takenOut });
