@@ -704,12 +704,52 @@ page's own layer declares becomes a decision.
 | `businessRules` visibility/editability/required | Page or entity business rule. |
 | Simple dependent lookup | Entity business rule with `apply-filter` when supported. A Classic FILTRATION filters the lookup on ONE page, but Freedom page rules have no lookup filter, so the entity rule applies on ALL pages and lists of the object. Ask the user first (the plan's `object-wide-scope` ⚠ Confirm row). If they decline, do not build it: record the answer as its own `D<N>` (not migrated — add manually: Freedom page rules have no lookup filter) and close the `Entity business rules × N` row `wont-do` under it — `manifest.deliverableStatus` key `<pageKey>#entity-rules` at plan approval, `--decide D<N> --wont-do --row <task>:<n>` on that row during the build. The page's own `Business rules × N` row (`<pageKey>#business-rules`) is a separate deliverable and is still built. |
 | `onEntityInitialized`, `init`, `onSaved`, `save` overrides | Freedom request handlers for equivalent lifecycle requests. |
+| `onDetailChanged`, a detail's `subscriber` | The handlers of *A detail row changes* below; never a reaction to the list's reload. |
 | Button click methods | Freedom button bound to a request handler. |
 | Sandbox messages | Handler-mediated communication, shared service, or explicit event replacement design. |
 | Process launch | Freedom handler calling the existing process/service. |
 | Service call | Freedom handler using the approved service/client pattern. |
 | Permission-driven UI | Backend permission check plus Freedom handler/rule state; do not rely only on hidden controls. |
 | Complex validation | Freedom validator or backend validation, depending on whether it must block persistence globally. |
+
+### A detail row changes
+
+Classic calls `onDetailChanged` (and the detail's `subscriber`) after a row of a detail was saved, added or deleted. The
+page typically recalculates a total there. The plan lists each such detail under *Pages that recalculate when a row of a
+list changes*, and the page owes two rows for it.
+
+**The handlers.** Read `get-guidance name=page-schema-list-row-changes` (clio) and build them as it says. If the installed
+clio does not have it, build these:
+
+| The user | The page handles |
+|---|---|
+| saves a row on its page or mini page, adds a row | `crt.HandleModelEventRequest`, with `modelName` = the list's data source |
+| deletes rows with the list's toolbar | `crt.DeleteRecordsRequest`, with `dataSourceName` = the list's data source |
+| edits rows in the list and saves them there | `crt.SaveRecordsRequest`, with `itemsAttributeName` = the list's attribute |
+| edits rows in the list and saves the page | `crt.SaveRecordRequest`, when a row's `HasUnsavedData` was true before `next` |
+
+- Call `next` first and recalculate after it. Read the total from the database, write it to the record, then show it with
+  `$context.set("PDS_<Column>", value, { silent: true })`.
+- Always check `modelName`: writing the total sends the event for the record itself.
+- The event of an added row also comes for the rows of other records. Check that the row belongs to this one.
+- Do NOT react to `crt.LoadDataRequest`: the read of a changed row never reaches the page's handlers. Do NOT compare the
+  list with a remembered one: it misses the rows edited in the list.
+- `validate-page` warns `undocumented-platform-api` for two of these requests. That warning is accepted here: name it in
+  the task's notes.
+
+**The live check.** Open the record and make ONE change as the first action. Compare the value on the page and in the
+database with the rows, and write both to `recorded.json` under the key the row names:
+
+```json
+{ "attribute": "PDS_UsrAmount",
+  "change": { "before": 100, "page": 110, "database": 110 },
+  "add": { "before": 110, "page": 120, "database": 120 },
+  "delete": { "before": 120, "page": 110, "database": 110 },
+  "editInList": { "before": 110, "page": 125, "database": 125 } }
+```
+
+Open the record again for each action. Delete with the list's toolbar. `editInList` is owed only by a list edited in place.
+An action the list does not offer is `{ "notApplicable": "<why>" }`.
 
 ## Planning Rules
 
