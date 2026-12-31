@@ -1147,9 +1147,29 @@ function returnsFalseOnly(fn) {
   return ret?.type === "Literal" && ret.value === false;
 }
 
+// The literal keys the body takes out of a collection on every run (`tabs.removeByKey("ESNTab")`). Only a statement of
+// the body itself counts, and only while no statement before it can leave the method: a key removed under a condition
+// is still there for some records.
+function keysAlwaysRemoved(fn) {
+  const keys = [];
+  for (const st of fn.body?.type === "BlockStatement" ? fn.body.body : []) {
+    const call = st.type === "ExpressionStatement" ? st.expression : null;
+    const key = call?.type === "CallExpression" && call.callee.property?.name === "removeByKey" ? firstStringArg(call) : null;
+    if (key) keys.push(key);
+    if (canLeaveMethod(st)) break;
+  }
+  return keys;
+}
+function canLeaveMethod(statement) {
+  let leaves = false;
+  const { truncated } = walkAstBounded(statement, (node) => { if (node.type === "ReturnStatement" || node.type === "ThrowStatement") leaves = true; });
+  return leaves || truncated;
+}
+
 function ownMethodFact(name, fn) {
   const facts = walkMethodBody(fn);
   const returnsStrings = returnedStringMap(fn);
+  const removesKeys = keysAlwaysRemoved(fn);
   const startLine = fn.loc?.start?.line ?? null;
   const endLine = fn.loc?.end?.line ?? null;
   return {
@@ -1162,6 +1182,7 @@ function ownMethodFact(name, fn) {
     isEmpty: fn.body?.type === "BlockStatement" && fn.body.body.length === 0,
     ...(returnsStrings ? { returnsStrings } : {}),
     ...(returnsFalseOnly(fn) ? { returnsFalse: true } : {}),
+    ...(removesKeys.length ? { removesKeys } : {}),
   };
 }
 

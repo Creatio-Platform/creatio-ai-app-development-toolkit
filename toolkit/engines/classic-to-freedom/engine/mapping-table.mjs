@@ -392,9 +392,11 @@ const FEATURE_ROWS = [
     // — the clearest case of the duplication this table exists to end.
     meta: { feature: FEATURE_FEED, freedom: "Freedom Feed", templateProvided: false, uiShape: "component",
       // The Classic base page shows this tab on every record page that does not hide it, so a page that only inherits
-      // it has a Feed: `shownByDefault` emits it without the page's own code naming it, and `shownBy` is the page
-      // method that can switch the tab off, with the tab it switches: a feed moved to another tab does not depend on it.
-      widgets: [{ widget: "Feed (ESN)", freedom: "Freedom Feed", shownByDefault: true, shownBy: { method: "getEsnTabVisible", tab: "ESNTab" } }] } }),
+      // it has a Feed: `shownByDefault` emits it without the page's own code naming it. `content` is the element that
+      // draws the feed, and `tab` the Classic tab it sits on, with the page method that can switch that tab off: a feed
+      // moved to another tab does not depend on it.
+      widgets: [{ widget: "Feed (ESN)", freedom: "Freedom Feed", shownByDefault: true, content: "ESNFeed",
+        tab: { name: "ESNTab", caption: FEATURE_FEED, visibleBy: "getEsnTabVisible" } }] } }),
 ];
 
 // The ENTITY fallbacks (`mapper.mjs` L1185-1186 before this): a detail whose SCHEMA name matches nothing but whose
@@ -458,7 +460,8 @@ const DCM_NEXTSTEPS = { widget: "Next steps", freedom: "Freedom Next steps panel
 const WIDGET_ROWS = [
   widgetRow(MATCH.MODULE_KEY, "DcmActionsDashboardModule", [DCM_PROGRESS, DCM_NEXTSTEPS], { componentType: "crt.EntityStageProgressBar" }),
   widgetRow(MATCH.MODULE_KEY, "ActionsDashboardModule", [DCM_NEXTSTEPS], { componentType: "crt.NextSteps" }),
-  widgetRow(MATCH.MODULE_KEY, "Timeline", [{ widget: "Timeline", freedom: "Freedom Timeline",
+  widgetRow(MATCH.MODULE_KEY, "Timeline", [{ widget: "Timeline", freedom: "Freedom Timeline", templateProvided: false,
+    tab: { name: "TimelineTab", caption: "Timeline" },
     // The Classic base page inserts the tab everywhere and removes it when the page has no timeline configuration, a
     // record on the stand no page body shows.
     shownWhen: "Classic shows it only on a page a timeline is set up for" }], { componentType: "crt.Timeline" }),

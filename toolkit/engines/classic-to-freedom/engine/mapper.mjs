@@ -3178,6 +3178,30 @@ function mapProfileCards(ctx) {
   return { profileCards, needsDecision, accountedFor };
 }
 
+// What a widget's decision tells the builder to do. `base` says the CLASSIC source was base chrome. It says nothing
+// about the FREEDOM template, and the mapping row does: a widget whose row declares `templateProvided: false` must
+// never be described as inherited.
+function widgetDecisionTail(w, base) {
+  if (w.note) return ` — ${w.note}`;
+  if (!base) return "; confirm the Freedom component";
+  if (w.templateProvided !== false) return " — usually provided by the Freedom template; confirm or re-apply any customization";
+  const why = w.shownWhen ? `this page's own code edits its tab (${w.shownWhen})` : "the Classic base page shows it";
+  return ` — ⚠ BUILD IT: ${why}; read the chosen Freedom template on the stand, then merge onto the component it ships or insert one`;
+}
+
+// Whether the page's code takes the tab away for every record: the method the base page asks about it answers with
+// nothing or false, or `initTabs` removes its key. A top `initTabs` that calls `this.callParent` runs the one below too.
+function tabTakenAway(methods, tab) {
+  const methodOf = (name) => methods.find((m) => m.name === name);
+  const visibleBy = tab.visibleBy ? methodOf(tab.visibleBy)?.facts : null;
+  if (visibleBy && (visibleBy.returnsFalse || visibleBy.isEmpty || /(?:^|\.)emptyFn$/.test(visibleBy.externalRef || ""))) return true;
+  for (const { facts } of methodOf("initTabs")?.layers || []) {
+    if (facts?.removesKeys?.includes(tab.name)) return true;
+    if (!facts?.calls.some((c) => /(?:^|\.)callParent$/.test(c))) return false;
+  }
+  return false;
+}
+
 // Moment 4: header/analytical widgets → Freedom analogs (base-provided are NOTED, not dropped).
 // This moment ALSO recognises record-scoped CARD WIDGETS (SysWidgetDashboard indicators): a card-widget branch
 // runs BEFORE the base-chrome catalog and bypasses its `seenWidget` dedup / evidence gating entirely (a card
@@ -3230,14 +3254,31 @@ function mapWidgets(eff, opts = {}) {
   // The same evidence for a module whose tab depends on the stand (`shownWhen`), looked for no higher than its own
   // tab: an edit of the container all tabs share says nothing about one of them.
   const editedInOwnTab = (name) => selfOrAncestor(name, classicContributed, (i) => i.isTab);
-  // Whether the page switched the element off: it or an ancestor carries `visible: false`, or the method the base page
-  // asks about its tab returns false while the element is on that tab. A removed element is not in `eff.items` at all.
-  const hiddenInClassic = (name, shownBy) => selfOrAncestor(name, (i) => i.visible === false)
-    || (!!shownBy && selfOrAncestor(name, (i) => i.name === shownBy.tab)
-      && (eff.methods || []).some((m) => m.name === shownBy.method && m.facts?.returnsFalse));
+  // The element that draws the widget: the row's `content` where the page has it, else the matched element itself.
+  const contentOf = (w, classic) => (byName.has(w.content) ? w.content : classic);
+  // Whether the page switched the widget off: its content is removed, the content or an ancestor carries
+  // `visible: false`, or the page's code takes away the tab the content is on.
+  const hiddenInClassic = (w, classic) => {
+    const content = contentOf(w, classic);
+    return (eff.removed || []).some((r) => r.name === w.content) || selfOrAncestor(content, (i) => i.visible === false)
+      || (!!w.tab && selfOrAncestor(content, (i) => i.name === w.tab.name) && tabTakenAway(eff.methods || [], w.tab));
+  };
+  // The tab, the side profile or the top area an element sits on.
+  const regionOfHost = (host) => {
+    const own = host?.parent ? resolveOwner(host.parent, index, profileAnchors) : null;
+    if (own?.kind === "tab") return own.tab;
+    return own?.kind === "profile" ? "SideAreaProfileContainer" : HEADER_TOP_REGION;
+  };
+  // Where the widget's content sits on the Classic page, for a row that names its tab; `regionCaption` is the caption
+  // of that tab, which the base page declares and the page's own layout therefore does not carry.
+  const widgetRegion = (w, classic) => {
+    if (!w.tab) return {};
+    const region = regionOfHost(byName.get(contentOf(w, classic)));
+    return { region, ...(region === w.tab.name ? { regionCaption: w.tab.caption } : {}) };
+  };
   // Whether to emit a widget outside the DCM signal; an inherited one that depends on the stand is named instead.
   const emitsOnPage = (w, classic, classicEvident) => {
-    if ((w.shownByDefault || w.shownWhen) && hiddenInClassic(classic, w.shownBy)) return false;
+    if ((w.shownByDefault || w.shownWhen) && hiddenInClassic(w, classic)) return false;
     if (classicEvident || w.shownByDefault) return true;
     if (w.shownWhen && byName.has(classic)) baseTabsNotMigrated.push({ widget: w.widget, shownWhen: w.shownWhen });
     return false;
@@ -3256,15 +3297,8 @@ function mapWidgets(eff, opts = {}) {
     // `chrome` widgets (e.g. the always-present-but-empty Recommendations container) are inherited scaffolding — hide.
     if (w.chrome) { chromeWidgets.push({ widget: w.widget, classic, note: w.note || null }); return; }
     widgets.push({ widget: w.widget, freedom: w.freedom, classic, base: !!base, note: w.note || null,
-      placement: w.placement || null, templateProvided: w.templateProvided ?? null, signal: w.signal || null });
-    let tail;
-    if (w.note) tail = ` — ${w.note}`;
-    // `base` says the CLASSIC source was base chrome. It says nothing about the FREEDOM template, and the mapping
-    // row does: a widget whose row declares `templateProvided: false` must never be described as inherited.
-    else if (base && w.templateProvided !== false) tail = " — usually provided by the Freedom template; confirm or re-apply any customization";
-    else if (base) tail = " — ⚠ BUILD IT: the Classic base page shows it; read the chosen Freedom template on the stand, then merge onto the component it ships or insert one";
-    else tail = "; confirm the Freedom component";
-    needsDecision.push({ kind: "widget", item: w.widget, reason: `${w.widget} → ${w.freedom}${tail}` });
+      placement: w.placement || null, templateProvided: w.templateProvided ?? null, signal: w.signal || null, ...widgetRegion(w, classic) });
+    needsDecision.push({ kind: "widget", item: w.widget, reason: `${w.widget} → ${w.freedom}${widgetDecisionTail(w, base)}` });
   };
   const addWidget = (defs, classic, base, evident) => {
     if (!defs) return;
@@ -3282,11 +3316,7 @@ function mapWidgets(eff, opts = {}) {
   // host diff-item name so mapUnmappedDrop does not later re-report the widget as an unknown dropped component.
   const emitCardWidget = (c) => {
     const host = index.get(c.key);
-    const own = host?.parent ? resolveOwner(host.parent, index, profileAnchors) : null;
-    let region;
-    if (own?.kind === "tab") region = own.tab;
-    else if (own?.kind === "profile") region = "SideAreaProfileContainer";
-    else region = HEADER_TOP_REGION;
+    const region = regionOfHost(host);
     accountedFor.push(c.key);
     if (host?.name) accountedFor.push(host.name);
     cardWidgets.push({ key: c.key, widgetKey: c.widgetKey, recordId: c.recordId, region });

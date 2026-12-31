@@ -100,8 +100,8 @@ export function processRepointSection(info, verifyRows, pageName) {
 }
 
 // The Classic base tabs no page of the run carries, page by page; nothing when every page accounts for its own.
-export function baseTabsSection(result, pageName) {
-  const pages = pagesWithBaseTabsLeft(result);
+export function baseTabsSection(result, built, pageName) {
+  const pages = pagesWithBaseTabsLeft(result, built);
   if (!pages.length) return [];
   const lines = pages.flatMap((p) => p.tabs.map((t) => `- ${pageName(p.pageKey)}: ${baseTabText(t)}`));
   return ["", `## Classic base tabs not migrated (${lines.length})`, "", ...lines];

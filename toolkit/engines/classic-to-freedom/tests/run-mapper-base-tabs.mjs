@@ -80,7 +80,13 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
     "removes the tab": { diff: `{operation:"remove",name:"ESNTab"}` },
     "removes the feed container": { diff: `{operation:"remove",name:"ESNFeedContainer"}` },
     "hides the tab": { diff: `{operation:"merge",name:"ESNTab",values:{visible:false}}` },
+    "hides the container of all tabs": { diff: `{operation:"merge",name:"Tabs",values:{visible:false}}` },
     "returns false from the tab's visibility method": { methods: "getEsnTabVisible:function(){return false;}" },
+    "empties the tab's visibility method": { methods: "getEsnTabVisible:Terrasoft.emptyFn" },
+    "removes the feed module": { diff: `{operation:"remove",name:"ESNFeed"}` },
+    "hides the feed module": { diff: `{operation:"merge",name:"ESNFeed",values:{visible:false}}` },
+    "takes the tab out of the tab collection": { methods: `initTabs:function(){this.callParent(arguments);var tabs=this.get("TabsCollection");tabs.removeByKey("ESNTab");}` },
+    "takes the tab out of the collection it reads in place": { methods: `initTabs:function(){this.callParent(arguments);this.get("TabsCollection").removeByKey("ESNTab");}` },
   };
   for (const [how, own] of Object.entries(HIDDEN)) {
     const r = migrate({}, own);
@@ -90,6 +96,30 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
   const conditional = migrate({}, { methods: `getEsnTabVisible:function(){return this.get("IsPublic");}` });
   check("base tabs: a visibility method that decides at run time keeps the Feed row",
     () => feedRows(conditional).length === 1, () => feedRows(conditional));
+  const KEPT = {
+    "takes the Feed tab out only under a condition": `initTabs:function(){this.callParent(arguments);if(this.get("IsClosed")){this.get("TabsCollection").removeByKey("ESNTab");}}`,
+    "may leave before it takes the Feed tab out": `initTabs:function(){this.callParent(arguments);if(!this.get("IsClosed")){return;}this.get("TabsCollection").removeByKey("ESNTab");}`,
+    "takes another tab out": `initTabs:function(){this.callParent(arguments);this.get("TabsCollection").removeByKey("HistoryTab");}`,
+  };
+  for (const [how, methods] of Object.entries(KEPT)) {
+    const r = migrate({}, { methods });
+    check(`base tabs: a page that ${how} keeps the Feed row`, () => feedRows(r).length === 1, () => feedRows(r));
+  }
+  const takenOut = `initTabs:function(){this.callParent(arguments);this.get("TabsCollection").removeByKey("ESNTab");}`;
+  const layered = (top) => migrate({ schemas: [{ pkg: "P", body: page({ methods: takenOut }) }, { pkg: "Q", body: page({ methods: top }) }] });
+  check("base tabs: a tab one layer takes out stays out when the layer above calls it",
+    () => feedRows(layered("initTabs:function(){this.callParent(arguments);this.x();}")).length === 0);
+  check("base tabs: a tab one layer takes out is back when the layer above replaces the method",
+    () => feedRows(layered("initTabs:function(){this.x();}")).length === 1);
+  const movedOut = migrate({}, { ...moved, methods: takenOut });
+  check("base tabs: a feed moved to another tab stays in the plan when the page takes the Feed tab out",
+    () => feedRows(movedOut).length === 1, () => feedRows(movedOut));
+
+  // ---- the region the plan names ----
+  const regionOfRow = (r, what) => layoutRow(r.plan, what).split("|")[1]?.trim();
+  check("base tabs: the plan places the Feed on its own tab", () => regionOfRow(inherited, "Feed (ESN)") === "Tab · Feed", () => layoutRow(inherited.plan, "Feed (ESN)"));
+  check("base tabs: the plan places a moved Feed on the tab it was moved to", () => regionOfRow(movedAway, "Feed (ESN)") === "Tab · OwnTab", () => layoutRow(movedAway.plan, "Feed (ESN)"));
+
   const touched = migrate({}, { diff: `{operation:"merge",name:"ESNTab",values:{order:2}}` });
   check("base tabs: a page that edits the Feed tab has one Feed row, not two",
     () => widgets(touched).filter((w) => w === "Feed (ESN)").length === 1 && feedRows(touched).length === 1, () => feedRows(touched));
@@ -99,10 +129,16 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
   const builtWith = (items, extra = {}) => ({ pages: { main: { parentSchemaName: docPlanMeta.formTemplate, entitySchemaName: "X",
     viewConfig: { name: "Main", type: "crt.FlexContainer", items: [{ name: "Name", type: "crt.Input" }, ...items] } } }, ...extra });
   const verdict = (built) => renderVerify(inherited, {}, built).rows.find((row) => row.vkType === "feature" && row.deliverable.includes("crt.Feed"));
-  const filed = Object.fromEntries(rowsOf(inherited).flatMap((row) => [row.id, `main#${row.deliverableId}`]).filter(Boolean)
-    .map((id) => [id, { reference: "XPage", components: ["crt.Feed"], notes: "the record page carries the feed" }]));
+  // A row a filed record can close shows that the records below are read, so the Feed row stays open for its own reason.
+  const byRecord = rowsOf(inherited).find((row) => row.vk?.type === "evidence");
+  const filed = Object.fromEntries([byRecord?.vk.id, feedRows(inherited)[0]?.id, `main#${FEED_ROW}`].filter(Boolean)
+    .map((id) => [id, { referencePage: "XPage", components: ["crt.Feed"], notes: "the record page carries the feed" }]));
   const judged = Object.fromEntries(Object.keys(filed).map((id) => [id, { convincing: true, why: "the record page carries the feed" }]));
-  const claimed = verdict(builtWith([], { evidence: filed, judge: judged }));
+  const withRecords = builtWith([], { evidence: filed, judge: judged });
+  const claimed = verdict(withRecords);
+  const recordRow = (built) => renderVerify(inherited, {}, built).rows.find((row) => row.vkType === "evidence" && row.id === byRecord?.vk.id);
+  check("base tabs: the filed records are read: the same record closes a row that asks for no component",
+    () => recordRow(withRecords)?.outcome === "ok" && recordRow(builtWith([]))?.outcome === "unverified", () => [recordRow(withRecords), recordRow(builtWith([]))]);
   check("base tabs: a built page without `crt.Feed` reads MISSING, whatever records are filed and judged convincing",
     () => claimed?.outcome === "missing", () => claimed);
   check("base tabs: a built page with `crt.Feed` closes the row", () => verdict(builtWith([FEED]))?.outcome === "ok", () => verdict(builtWith([FEED])));
@@ -114,12 +150,12 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
     && asksForFeed(withoutFeed)[0].vkType === "feature", () => asksForFeed(withoutFeed));
   const withDecision = renderVerify(inherited, DECLINED, builtWith([]));
   check("base tabs: no row waits for a Feed the user decided not to build", () => asksForFeed(withDecision).length === 0, () => asksForFeed(withDecision));
-  const headerRow = (r) => rowsOf(r).find((row) => row.deliverableId === "layout:Header");
-  check("base tabs: a Header that holds only the Feed leaves nothing to confirm by hand",
-    () => !!headerRow(inherited)?.info && headerRow(inherited).label.includes("Feed (ESN)"), () => headerRow(inherited));
+  const layoutOf = (r, region) => rowsOf(r).find((row) => row.deliverableId === `layout:${region}`);
+  check("base tabs: a tab that holds only the Feed leaves nothing to confirm by hand",
+    () => !!layoutOf(inherited, "Tab · Feed")?.info && layoutOf(inherited, "Tab · Feed").label.includes("Feed (ESN)"), () => rowsOf(inherited));
   const withCase = migrate({ seed: [...SEED, DCM_BASE], signals: { ...FULL_SIGNALS, dcm: { resolved: true, present: true } } });
-  check("base tabs: a Header that holds the Feed and a case progress bar is still checked for the progress bar",
-    () => !headerRow(withCase)?.info && headerRow(withCase)?.vk?.widgets.join() === "crt.EntityStageProgressBar", () => headerRow(withCase));
+  check("base tabs: the Header of a page with a case is checked for the case progress bar",
+    () => !layoutOf(withCase, "Header")?.info && layoutOf(withCase, "Header")?.vk?.widgets.join() === "crt.EntityStageProgressBar", () => layoutOf(withCase, "Header"));
 
   // ---- a Feed that is not on the page reaches the result report ----
   const section = (md, n) => md.split(/^(?=## )/m).find((s) => s.startsWith(`## ${n}. `)) || "";
@@ -144,7 +180,7 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
   }
 
   // ---- the Timeline tab, whose visibility the page cannot tell ----
-  const report = (r) => renderFinalReport({ result: r, verifyRes: { rows: [] }, set: { tasks: [], planVersion: r.planVersion } }).markdown;
+  const report = (r, built = null) => renderFinalReport({ result: r, built, verifyRes: { rows: [] }, set: { tasks: [], planVersion: r.planVersion } }).markdown;
   const TIMELINE = /Timeline.*not migrated|not migrated.*Timeline/i;
   check("base tabs: the plan names the inherited Timeline tab as not migrated, with when Classic shows it",
     () => inherited.plan.split("\n").some((l) => TIMELINE.test(l) && /timeline is set up/.test(l)), () => inherited.changeSet.baseTabsNotMigrated);
@@ -159,10 +195,30 @@ export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNAL
   check("base tabs: a page that edits the Timeline tab still builds it, and does not list it as not migrated",
     () => widgets(placedTimeline).includes("Timeline") && !(placedTimeline.changeSet.baseTabsNotMigrated || []).length,
     () => ({ widgets: widgets(placedTimeline), left: placedTimeline.changeSet.baseTabsNotMigrated }));
+  check("base tabs: the plan tells the builder to add an edited Timeline tab, on its own tab",
+    () => regionOfRow(placedTimeline, "Timeline") === "Tab · Timeline" && /⚠ ADD/.test(layoutRow(placedTimeline.plan, "Timeline"))
+      && !/provided by the Freedom template/.test(layoutRow(placedTimeline.plan, "Timeline")), () => layoutRow(placedTimeline.plan, "Timeline"));
+  const tabWith = (...items) => ({ name: "TimelineTab", type: "crt.TabContainer", caption: "Timeline", items });
+  const timelineVerdict = (...items) => renderVerify(placedTimeline, {}, builtWith(items)).rows.find((row) => row.deliverable.startsWith("Tab · Timeline"));
+  const TIMELINE_OP = { name: "Timeline", type: "crt.Timeline" };
+  check("base tabs: `--verify` reports an edited Timeline tab whose component is not on the built page",
+    () => [timelineVerdict(), timelineVerdict(tabWith())].every((row) => row?.outcome === "unverified"), () => [timelineVerdict(), timelineVerdict(tabWith())]);
+  const timelineDeclined = renderVerify(placedTimeline, { deliverableStatus: { "main#layout:Tab · Timeline": { status: "wont-do", decision: "D5" } } }, builtWith([]));
+  check("base tabs: a decision not to build an edited Timeline tab leaves no row waiting for it",
+    () => !timelineDeclined.rows.some((row) => ["missing", "unverified"].includes(row.outcome) && /Timeline/.test(`${row.deliverable} ${row.evidence}`)),
+    () => timelineDeclined.rows.filter((row) => /Timeline/.test(row.deliverable)));
+  check("base tabs: `--verify` confirms an edited Timeline tab from the built page",
+    () => timelineVerdict(tabWith(TIMELINE_OP))?.outcome === "ok", () => timelineVerdict(tabWith(TIMELINE_OP)));
+  check("base tabs: the result report does not call a Timeline that is on the built page not migrated",
+    () => !/Timeline/.test(report(inherited, builtWith([TIMELINE_OP]))) && TIMELINE.test(report(inherited, builtWith([]))),
+    () => report(inherited, builtWith([TIMELINE_OP])));
   const hiddenTimeline = migrate({}, { diff: `{operation:"merge",name:"TimelineTab",values:{visible:false}}` });
   check("base tabs: a page that hides the Timeline tab neither builds it nor lists it as not migrated",
     () => !widgets(hiddenTimeline).includes("Timeline") && hiddenTimeline.changeSet.baseTabsNotMigrated.length === 0,
     () => ({ widgets: widgets(hiddenTimeline), left: hiddenTimeline.changeSet.baseTabsNotMigrated }));
+  const hiddenTabs = migrate({}, { diff: `{operation:"merge",name:"Tabs",values:{visible:false}}` });
+  check("base tabs: a page that hides the container of all tabs is not told about the Timeline tab",
+    () => hiddenTabs.changeSet.baseTabsNotMigrated.length === 0, () => hiddenTabs.changeSet.baseTabsNotMigrated);
   const editedTabs = migrate({}, { diff: `{operation:"merge",name:"Tabs",values:{visible:true}}` });
   check("base tabs: an edit of the container all tabs share does not count as an edit of the Timeline tab",
     () => !widgets(editedTabs).includes("Timeline") && editedTabs.changeSet.baseTabsNotMigrated.length === 1,
