@@ -722,18 +722,19 @@ list changes*, and the page owes two rows for it.
 row, plus the requests of the changes the platform sends no event for. The plan and the row name these requests. Do NOT
 react to the list's reload and do NOT compare the list with a remembered one: both lose changes.
 
-**The live check.** Open the record and make ONE change as the first action. Compare the value on the page and in the
-database with the rows, and write both to `recorded.json` under the key the row names:
+**The live check.** Use a row you add for it: add the row, then change that row, then delete that row, and leave the rows
+that were there alone. Before each change open the record again, so the change is the first action. Compare the value on
+the page and in the database with the rows, and write both to `recorded.json` under the key the row names:
 
 ```json
 { "attribute": "PDS_UsrAmount",
-  "change": { "before": 100, "page": 110, "database": 110 },
-  "add": { "before": 110, "page": 120, "database": 120 },
-  "delete": { "before": 120, "page": 110, "database": 110 },
-  "editInList": { "before": 110, "page": 125, "database": 125 } }
+  "add": { "before": 100, "page": 110, "database": 110 },
+  "change": { "before": 110, "page": 120, "database": 120 },
+  "editInList": { "before": 120, "page": 125, "database": 125 },
+  "delete": { "before": 125, "page": 100, "database": 100 } }
 ```
 
-Open the record again for each action. Delete with the list's toolbar. `editInList` is owed only by a list edited in place.
+Delete with the list's toolbar. `editInList` is owed only by a list edited in place.
 An action the list does not offer is `{ "notApplicable": "<why>" }`; `editInList` cannot be ruled out this way.
 
 ## Planning Rules

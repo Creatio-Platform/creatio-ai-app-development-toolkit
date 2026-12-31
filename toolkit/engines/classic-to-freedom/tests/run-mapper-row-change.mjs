@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { rowChangesOf } from "../engine/row-change.mjs";
+import { readPlan } from "../engine/reads.mjs";
 import { handlerEntriesByRequest } from "../../_page-quality/engine/bundle.mjs";
 
 const TRIED_PAGE = "UsrRowChange_FormPage", TRIED_MODULE = "UsrRowChangeTotals";
@@ -77,6 +78,22 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   reads("the name taken off the parameter", reacts('if (schemaName === "ItemsDetail") { this.recalc(); }', "{ schemaName }"), "ItemsDetail:recalc");
   reads("the name kept in a variable", reacts('const name = detail.schemaName; if (name === "ItemsDetail") { this.recalc(); }'), "ItemsDetail:recalc");
   reads("the branch of the other details", reacts('if (detail.schemaName === "ItemsDetail") { return; } else { this.recalc(); }'), "NotesDetail:recalc");
+  reads("an early return with one more condition leaves every detail", reacts('if (detail.schemaName === "ItemsDetail" && this.isNew()) { return; } this.recalc();'), "ItemsDetail*:recalc NotesDetail*:recalc");
+  reads("an early return for the others and for no detail", reacts('if (!detail || detail.schemaName !== "ItemsDetail") { return; } this.recalc();'), "ItemsDetail:recalc");
+  reads("a negated pair of conditions", reacts('if (!(detail && detail.schemaName === "ItemsDetail")) { return; } this.recalc();'), "ItemsDetail:recalc");
+  reads("an `if` inside `try`", reacts('try { if (detail.schemaName === "ItemsDetail") { this.recalc(); } } catch (e) { return; }'), "ItemsDetail:recalc");
+  reads("an early return inside `try`", reacts('try { if (detail.schemaName !== "ItemsDetail") { return; } } finally { this.log("x"); } this.recalc();'), "ItemsDetail:recalc");
+  reads("the same with a `catch` that goes on", reacts('try { if (detail.schemaName !== "ItemsDetail") { return; } } catch (e) { this.log(e); } this.recalc();'), "ItemsDetail*:recalc NotesDetail*:recalc");
+  reads("an early return inside `try` whose `catch` ends the hook", reacts('try { if (detail.schemaName !== "ItemsDetail") { return; } } catch (e) { return; } this.recalc();'), "ItemsDetail:recalc");
+  reads("an `if` inside a loop and a callback", reacts('for (var i = 0; i < 2; i++) { if (detail.schemaName !== "ItemsDetail") { continue; } this.recalc(); } this.save(function() { if (detail.schemaName === "NotesDetail") { this.count(); } }, this);'), "ItemsDetail:recalc+save NotesDetail:save+count");
+  reads("a `return` in braces ends its case", reacts('switch (detail.schemaName) { case "NotesDetail": { return; } case "ItemsDetail": { this.recalc(); break; } }'), "ItemsDetail:recalc");
+  reads("a case that returns leaves the code after the `switch` to the others", reacts('switch (detail.schemaName) { case "NotesDetail": return; default: break; } this.recalc();'), "ItemsDetail:recalc");
+  reads("the object of the detail", reacts('if (detail.entitySchemaName === "Item") { this.recalc(); }'), "ItemsDetail:recalc");
+  reads("the key of the detail", reacts('if (detail.detailName === "NotesKey") { this.recalc(); }'), "NotesDetail:recalc");
+  reads("the object taken off the parameter", reacts('if (entity === "Item") { this.recalc(); }', "{ entitySchemaName: entity }"), "ItemsDetail:recalc");
+  reads("the name taken off a variable", reacts('const { schemaName } = detail; if (schemaName === "ItemsDetail") { this.recalc(); }'), "ItemsDetail:recalc");
+  reads("another property of the detail says nothing about which one it is", reacts('if (detail.captionName === "ItemsDetail") { this.recalc(); }'), "ItemsDetail*:recalc NotesDetail*:recalc");
+  reads("a call through a variable that holds the page", found(layer("onDetailChanged: function(detail) { var self = this; self.callParent(arguments); self.recalc(); }")), "ItemsDetail*:recalc NotesDetail*:recalc");
   reads("a page that reacts to every detail", reacts("this.recalc();"), "ItemsDetail*:recalc NotesDetail*:recalc");
   reads("a reaction to one detail beside one to every detail", reacts('this.count(); if (detail.schemaName === "ItemsDetail") { this.recalc(); }'), "ItemsDetail:count+recalc NotesDetail*:count");
   reads("an override that only calls the parent is no reaction", reacts(""), "");
@@ -97,6 +114,9 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   const planLines = linesWith(result.plan, "onDetailChanged");
   check("row change: the plan names the detail the benchmark contract page reacts to, and what it calls",
     () => planLines.some((l) => l.includes("`MbContractItemDetail`") && l.includes("`mbRecalculateAmount`")) && !planLines.some((l) => l.includes("MbContractPaymentDetail")), () => planLines);
+  const everyDetail = manifest({ pkg: "MbMigrationBench", body: classic("MbContractPage").body.replace(/onDetailChanged: function\(detail\) \{/, "$& this.mbRecalculateAmount();") });
+  const everyResult = runMigration(everyDetail);
+  const everyRow = (built) => linesWith(renderVerify(everyResult, checklistOpts(everyDetail), { pages: { main: built }, modules }).markdown, "[row change] the page reacts").find((l) => l.includes("any of"))?.replaceAll("\u02CB", "`") || "";
   const quiet = manifest({ pkg: "MbMigrationBench", body: classic("MbContractPage").body.replace("onDetailChanged:", "onSomethingElse:") });
   const quietResult = runMigration(quiet);
   check("row change: a page that reacts to no detail has no section in the plan and no rows",
@@ -135,6 +155,8 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   holds("the handler that hands the request to a module closes it", row(HANDLER, page("await contractPage.onRowChanged(request);"),
     { modules: { ...modules, [FORM]: `define("${FORM}", [], function() { const ITEMS = "${SOURCE}"; async function onRowChanged(request) { if (request.modelName === ITEMS) { await recalc(request); } } return { onRowChanged }; });` } }), CLOSED);
   holds("a handler of another list's data source stays open", row(HANDLER, page(RECIPE.replace(SOURCE, "PaymentsDS")), { modules }), OPEN, "`MbContractItemDS`");
+  holds("a request that names the list's data source in a module gives its key no meaning", row(HANDLER, page(RECIPE, undefined, { "crt.DeleteRecordsRequest": DELETE.replace(SOURCE, "PaymentsDS") }),
+    { modules: { ...modules, UsrReload: `define("UsrReload", [], function() { return { reload: { type: "crt.LoadDataRequest", dataSourceName: "${SOURCE}" } }; });` } }), OPEN, "`crt.DeleteRecordsRequest`");
   holds("a handler that answers every data source stays open: writing the total would call it again", row(HANDLER, page("await contractPage.recalculateAmountOnItemsChange(request);"), { modules }), OPEN, "`modelName`");
   holds("a module that is not filed is named", row(HANDLER, page("await contractPage.onRowChanged(request);"), { modules: {} }), OPEN, `reads/modules/${FORM}.js`);
   holds("a page nobody read stays open", linesWith(renderVerify(result, opts, { pages: {} }).markdown, HANDLER)[0] || "", OPEN);
@@ -198,6 +220,28 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
 
   check("row change: the recorded trials of the module calculate once for every change",
     () => trials.some((t) => t.module) && trials.filter((t) => t.module && !t.eventFirstOnly).every((t) => t.log.filter((l) => l === "recalculated UsrAmount").length === Number(t.before !== t.after)));
+
+  // ---- a page that reacts to every detail ----
+  const NOTES = "DeliveryNotesDS";
+  const twoLists = (...handled) => ({ ...page(...handled), modelConfig: { dataSources: { ...model.dataSources, [NOTES]: { type: "crt.EntityDataSource", config: { entitySchemaName: "MbDeliveryNote" } } } } });
+  const forPayments = (code) => code.replaceAll(SOURCE, "PaymentsDS");
+  const forBoth = (code) => `${forPayments(code)} ${code.replaceAll(SOURCE, NOTES)}`;
+  holds("a page that reacts to every detail stays open while one list has no handler", everyRow(twoLists(forPayments(RECIPE), undefined, { "crt.DeleteRecordsRequest": forPayments(DELETE) })), OPEN, "does not name `DeliveryNotesDS`");
+  holds("the same with the event of both and the delete of one", everyRow(twoLists(forBoth(RECIPE), undefined, { "crt.DeleteRecordsRequest": forPayments(DELETE) })), OPEN, "`crt.DeleteRecordsRequest` names `DeliveryNotesDS`");
+  holds("the handlers of both lists close it", everyRow(twoLists(forBoth(RECIPE), undefined, { "crt.DeleteRecordsRequest": forBoth(DELETE) })), CLOSED);
+
+  // ---- a page opened from a detail, and the key the builder records ----
+  const child = { entity: "ChildA", schemas: [{ pkg: "C", body: `define("ChildAPage", [], function() { return { entitySchemaName: "ChildA", details: { Lines: { schemaName: "LinesDetail", entitySchemaName: "Line", filter: { detailColumn: "M", masterColumn: "Id" } } },
+    methods: { onDetailChanged: function() { this.callParent(arguments); this.recalc(); } }, diff: [{ operation: "insert", name: "Lines", parentName: "Tabs", propertyName: "items", values: { itemType: 2 } }] }; });` }], detailSchemas: { Lines: { entity: "Line" } } };
+  const parent = { entity: "Par", schemas: [{ pkg: "P", body: `define("ParPage", [], function() { return { entitySchemaName: "Par", details: { D1: { schemaName: "ChildADetail", entitySchemaName: "ChildA", filter: { detailColumn: "M", masterColumn: "Id" } } },
+    diff: [{ operation: "insert", name: "D1", parentName: "Tabs", propertyName: "items", values: { itemType: 2 } }] }; });` }], detailSchemas: { D1: { entity: "ChildA", editPage: "ChildAPage" } }, childPageSchemas: { ChildAPage: child } };
+  const parentResult = runMigration(parent, { baseDir: FIX }), parentOpts = checklistOpts(parent);
+  const childRows = linesWith(renderVerify(parentResult, parentOpts, {}).markdown, "[row change]");
+  check("row change: a page opened from a detail gets its own plan line and both rows",
+    () => linesWith(parentResult.plan, "calls `recalc`").length === 1 && childRows.length === 2, () => [linesWith(parentResult.plan, "recalc"), childRows]);
+  const plan = readPlan(result, opts);
+  const names = (list) => JSON.stringify(list).includes(CHECK_KEY);
+  check("row change: the read plan leaves the live check to the builder", () => names(plan.builderRecorded) && !names(plan.reads), () => plan.builderRecorded);
 
   // ---- the live check ----
   const GOOD = { attribute: "PDS_MbAmount", change: { before: 100, page: 110, database: 110 }, add: { before: 110, page: 120, database: 120 }, delete: { before: 120, page: 110, database: 110 } };

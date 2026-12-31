@@ -28,63 +28,100 @@ const RECIPE = "`classic-to-freedom-mapping.md` → *A detail row changes*";
 
 // ---- what the Classic code reacts to ---------------------------------------------------------------------------------
 
-// The details a condition lets through: `names` — these; `names: null` — any; `except` — any but these.
+// A set of details: `names` — these; `names: null` — every one but those in `except`.
 const ANY = Object.freeze({ names: null, except: [] });
 const only = (names) => ({ names, except: [] });
+const allBut = (except) => ({ names: null, except });
 function both(a, b) {
-  const except = [...a.except, ...b.except];
-  if (!a.names && !b.names) return { names: null, except };
-  const names = a.names && b.names ? a.names.filter((n) => b.names.includes(n)) : a.names || b.names;
-  return only(names.filter((n) => !except.includes(n)));
+  if (!a.names && !b.names) return allBut([...a.except, ...b.except]);
+  const [listed, other] = a.names ? [a, b] : [b, a];
+  return only(listed.names.filter((n) => (other.names ? other.names.includes(n) : !other.except.includes(n))));
 }
-const either = (a, b) => (a.names && b.names ? only([...a.names, ...b.names]) : ANY);
-function not(scope) {
-  if (scope.names) return { names: null, except: scope.names };
-  return scope.except.length ? only(scope.except) : ANY;
+function either(a, b) {
+  if (a.names && b.names) return only([...a.names, ...b.names]);
+  if (!a.names && !b.names) return allBut(a.except.filter((n) => b.except.includes(n)));
+  const [listed, other] = a.names ? [a, b] : [b, a];
+  return allBut(other.except.filter((n) => !listed.names.includes(n)));
 }
+// The two ways past a `try` or a branch: null is a way that ends the hook.
+const joined = (a, b) => (a && b ? either(a, b) : a || b);
+// What a condition says: the details it can hold for (`yes`) and those it can fail for (`no`). Any detail can do both
+// when the condition does not ask which detail it is.
+const UNKNOWN = Object.freeze({ yes: ANY, no: ANY });
+const negated = ({ yes, no }) => ({ yes: no, no: yes });
+
+// What the page can read from the hook's parameter to tell the detail, and where the change set keeps it.
+const DETAIL_KEYS = new Map([["schemaName", "detailSchema"], ["entitySchemaName", "entity"], ["detailName", "element"]]);
+// The statements the reader follows; it looks for them inside every other node.
+const FOLLOWED = new Set(["BlockStatement", "ReturnStatement", "ThrowStatement", "BreakStatement", "ContinueStatement", "IfStatement",
+  "SwitchStatement", "TryStatement", "VariableDeclaration"]);
 
 const unwrapped = (node) => (node?.type === "ChainExpression" ? node.expression : node);
+const boundName = (node) => (node?.type === "AssignmentPattern" ? node.left : node)?.name;
 
 // Reads one hook body: every call it makes on the page, with the details it is made for.
 class HookReader {
   calls = [];
   callsParent = false;
-  constructor(fn) {
-    const [param] = fn.params;
-    this.detail = param?.type === "Identifier" ? param.name : null;
-    // The variables that hold a name of the detail: taken off the parameter, or assigned from it.
-    this.nameVars = new Set((param?.type === "ObjectPattern" ? param.properties : []).map((p) => p.value?.name).filter(Boolean));
+  // The variables that hold the hook's parameter, and the page (`var self = this`).
+  detailVars = new Set();
+  pageVars = new Set(["this"]);
+  // A variable → what it tells about the detail, a value of `DETAIL_KEYS`.
+  keyVars = new Map();
+  // Where the `break`s of the open `switch` leave it.
+  breaks = [];
+  constructor(fn, details) {
+    this.details = details;
     this.body = fn.body;
+    this.bind(fn.params[0]);
+  }
+  bind(pattern) {
+    if (pattern?.type === "Identifier") this.detailVars.add(pattern.name);
+    for (const p of pattern?.type === "ObjectPattern" ? pattern.properties : []) {
+      const key = DETAIL_KEYS.get(staticPropKey(p));
+      if (key) this.keyVars.set(boundName(p.value), key);
+    }
   }
   read() {
     if (this.body.type === "BlockStatement") this.block(this.body.body, ANY);
     else this.expression(this.body, ANY);
     return this;
   }
-  isDetailName(raw) {
-    const node = unwrapped(raw);
-    if (node?.type === "Identifier") return this.nameVars.has(node.name);
-    return node?.type === "MemberExpression" && node.object.type === "Identifier" && node.object.name === this.detail;
+  isDetail(node) {
+    return node?.type === "Identifier" && this.detailVars.has(node.name);
   }
-  // The details `test` holds for; ANY when it says nothing about the detail.
-  scopeOf(raw) {
+  // What an expression tells about the detail, undefined when nothing.
+  keyOf(raw) {
+    const node = unwrapped(raw);
+    if (node?.type === "Identifier") return this.keyVars.get(node.name);
+    if (node?.type !== "MemberExpression" || !this.isDetail(node.object)) return undefined;
+    return DETAIL_KEYS.get(node.computed ? literalString(node.property) : node.property.name);
+  }
+  // `key` is one of `values`. A detail whose `key` is not known can be either.
+  oneOf(key, values) {
+    if (!key || !values.length) return UNKNOWN;
+    const named = (test) => this.details.filter((d) => test(d[key])).map((d) => d.detailSchema);
+    return { yes: only(named((v) => !v || values.includes(v))), no: allBut(named((v) => values.includes(v))) };
+  }
+  condition(raw) {
     const test = unwrapped(raw);
-    if (test?.type === "UnaryExpression" && test.operator === "!") return not(this.scopeOf(test.argument));
-    if (test?.type === "LogicalExpression") {
-      const join = test.operator === "&&" ? both : either;
-      return join(this.scopeOf(test.left), this.scopeOf(test.right));
-    }
+    if (test?.type === "UnaryExpression" && test.operator === "!") return negated(this.condition(test.argument));
+    if (test?.type === "LogicalExpression") return this.compound(test);
     if (test?.type === "BinaryExpression") return this.comparison(test);
     if (test?.type === "CallExpression" && test.callee.type === "MemberExpression" && test.callee.object.type === "ArrayExpression"
-      && this.isDetailName(test.arguments[0])) return only(literalStrings(test.callee.object));
-    return ANY;
+      && test.callee.property.name === "includes") return this.oneOf(this.keyOf(test.arguments[0]), literalStrings(test.callee.object));
+    return UNKNOWN;
+  }
+  compound({ operator, left, right }) {
+    const [a, b] = [this.condition(left), this.condition(right)];
+    if (operator === "&&") return { yes: both(a.yes, b.yes), no: either(a.no, b.no) };
+    return operator === "||" ? { yes: either(a.yes, b.yes), no: both(a.no, b.no) } : UNKNOWN;
   }
   comparison({ operator, left, right }) {
-    const pair = [[left, right], [right, left]].find(([name, value]) => this.isDetailName(name) && literalString(value));
-    if (!pair) return ANY;
-    const scope = only([literalString(pair[1])]);
-    if (["===", "=="].includes(operator)) return scope;
-    return ["!==", "!="].includes(operator) ? not(scope) : ANY;
+    const [name, value] = this.keyOf(left) ? [left, right] : [right, left];
+    const equal = this.oneOf(this.keyOf(name), literalStrings(value));
+    if (["===", "=="].includes(operator)) return equal;
+    return ["!==", "!="].includes(operator) ? negated(equal) : UNKNOWN;
   }
   // Runs the statements in order; the answer is the scope of what follows them, null when nothing does.
   block(statements, scope) {
@@ -99,67 +136,75 @@ class HookReader {
     switch (node.type) {
       case "BlockStatement": return this.block(node.body, scope);
       case "ReturnStatement": this.expression(node.argument, scope); return null;
-      case "ThrowStatement": case "BreakStatement": return null;
+      case "BreakStatement": this.breaks.push(scope); return null;
+      case "ThrowStatement": case "ContinueStatement": return null;
       case "IfStatement": return this.branch(node, scope);
-      case "SwitchStatement": this.cases(node, scope); return scope;
+      case "SwitchStatement": return this.cases(node, scope);
+      case "TryStatement": return this.attempt(node, scope);
       case "VariableDeclaration": this.declarations(node, scope); return scope;
       default: this.expression(node, scope); return scope;
     }
   }
   branch({ test, consequent, alternate }, scope) {
-    const holds = this.scopeOf(test);
-    const inner = both(scope, holds);
-    // A test that says nothing about the detail may go either way, whatever it leaves out.
-    const outer = holds === ANY ? scope : both(scope, not(holds));
-    const after = this.statement(consequent, inner);
-    const otherwise = alternate ? this.statement(alternate, outer) : outer;
-    if (after && otherwise) return scope;
-    return after || otherwise;
+    const { yes, no } = this.condition(test);
+    const outer = both(scope, no);
+    return joined(this.statement(consequent, both(scope, yes)), alternate ? this.statement(alternate, outer) : outer);
+  }
+  attempt({ block, handler, finalizer }, scope) {
+    const after = joined(this.block(block.body, scope), handler ? this.block(handler.body.body, scope) : null);
+    return finalizer && !this.block(finalizer.body, scope) ? null : after;
   }
   cases({ discriminant, cases }, scope) {
-    const onDetail = this.isDetailName(discriminant);
-    const named = cases.flatMap((c) => literalStrings(c.test));
-    let open = [];
-    for (const { test, consequent } of cases) {
-      const own = test ? only(literalStrings(test)) : not(only(named));
-      open.push(onDetail ? both(scope, own) : scope);
-      for (const each of open) this.block(consequent, each);
-      if (consequent.some((s) => ["BreakStatement", "ReturnStatement"].includes(s.type))) open = [];
-    }
+    const key = this.keyOf(discriminant);
+    const outerBreaks = this.breaks;
+    this.breaks = [];
+    const tests = cases.map(({ test }) => (test ? this.oneOf(key, literalStrings(test)) : null));
+    const unnamed = tests.filter(Boolean).reduce((rest, { no }) => both(rest, no), scope);
+    let open = null;
+    cases.forEach(({ consequent }, i) => {
+      open = this.block(consequent, joined(open, tests[i] ? both(scope, tests[i].yes) : unnamed));
+    });
+    const ways = [...this.breaks, open, tests.includes(null) ? null : unnamed];
+    this.breaks = outerBreaks;
+    return ways.reduce(joined, null);
   }
   declarations({ declarations }, scope) {
     for (const { id, init } of declarations) {
-      if (id.type === "Identifier" && init && this.isDetailName(init)) this.nameVars.add(id.name);
+      const key = this.keyOf(init);
+      if (this.isDetail(init)) this.bind(id);
+      else if (key && id.type === "Identifier") this.keyVars.set(id.name, key);
+      else if (init?.type === "ThisExpression" && id.type === "Identifier") this.pageVars.add(id.name);
       else this.expression(init, scope);
     }
   }
   expression(node, scope) {
     if (!node) return;
-    if (node.type === "LogicalExpression" && node.operator === "&&") {
-      this.expression(node.right, both(scope, this.scopeOf(node.left)));
-      return;
+    if (FOLLOWED.has(node.type)) this.statement(node, scope);
+    else if (node.type === "ConditionalExpression") this.branch(node, scope);
+    else if (node.type === "LogicalExpression" && node.operator !== "??") {
+      const { yes, no } = this.condition(node.left);
+      this.expression(node.right, both(scope, node.operator === "&&" ? yes : no));
+    } else {
+      if (node.type === "CallExpression") this.call(node, scope);
+      for (const child of childNodesOf(node)) this.expression(child, scope);
     }
-    if (node.type === "ConditionalExpression") {
-      this.branch(node, scope);
-      return;
-    }
-    if (node.type === "CallExpression") this.call(node, scope);
-    for (const child of childNodesOf(node)) this.expression(child, scope);
   }
   call(node, scope) {
-    const path = calleePath(node.callee) || "";
-    if (path === "this.callParent") this.callsParent = true;
-    else if (path.startsWith("this.") && !NO_REACTION.test(path)) this.calls.push({ name: path.split(".").slice(1).join("."), scope });
+    const [base, ...path] = (calleePath(node.callee) || "").split(".");
+    if (!path.length || !this.pageVars.has(base)) return;
+    const name = path.join(".");
+    if (name === "callParent") this.callsParent = true;
+    else if (!NO_REACTION.test(name)) this.calls.push({ name, scope });
   }
 }
 // Calls that read or prepare something and change nothing on the page.
-const NO_REACTION = /^this\.(?:get|getLookupValue|Ext\..+|Terrasoft\..+|log|is[A-Z]\w*)$/;
+const NO_REACTION = /^(?:get|getLookupValue|Ext\..+|Terrasoft\..+|log|is[A-Z]\w*)$/;
 
 // The hook's calls, the effective layer first, down to the one that does not call the layer below it.
-function hookCalls(bodies) {
+function hookCalls(bodies, details) {
   const calls = [];
   for (const fn of bodies) {
-    const reading = new HookReader(fn).read();
+    const reading = new HookReader(fn, details).read();
     calls.push(...reading.calls);
     if (!reading.callsParent) return { calls, reachesBase: false };
   }
@@ -167,7 +212,7 @@ function hookCalls(bodies) {
 }
 // `details: { X: { subscriber } }` → X's reaction: the method it names, or the calls of its function.
 function subscriberCalls(node) {
-  if (isFnNode(node)) return new HookReader({ ...node, params: [] }).read().calls.map((c) => c.name);
+  if (isFnNode(node)) return new HookReader({ ...node, params: [] }, []).read().calls.map((c) => c.name);
   const method = literalString(propValue(node, "methodName"));
   return method ? [method] : [];
 }
@@ -188,7 +233,7 @@ function subscribersOf(layerDetails) {
 export function rowChangesOf(layers, details) {
   if (!details.length) return [];
   const page = pageCodeOf(layers);
-  const { calls, reachesBase } = hookCalls((page.methods.get(CLASSIC_HOOK) || []).filter(isFnNode));
+  const { calls, reachesBase } = hookCalls((page.methods.get(CLASSIC_HOOK) || []).filter(isFnNode), details);
   const subscribers = reachesBase ? subscribersOf(page.details) : new Map();
   return details.flatMap(({ element, detailSchema, entity }) => {
     const own = calls.filter(({ scope }) => (scope.names ? scope.names.includes(detailSchema) : !scope.except.includes(detailSchema)));
@@ -229,9 +274,9 @@ export function rowChangeRows(changes, pageKey, esc) {
     return [
       { deliverableId: `row-change:${r.key}`, label: `[row change] the page reacts to a changed row of ${subjectOf(r, esc)}, as Classic does in ${codes(r.calls, esc)}`,
         vk: { type: "rowchange", entities: r.entities } },
-      { deliverableId: `row-change-check:${r.key}`, label: `[row change] live check: change, add and delete a row of ${subjectOf(r, esc)}, and read the recalculated value from the page and from the database`,
+      { deliverableId: `row-change-check:${r.key}`, label: `[row change] live check: add a row of ${subjectOf(r, esc)}, change and delete that row, and read the recalculated value from the page and from the database`,
         vk: { type: "rowchangecheck", evidence, entities: r.entities, recordedBy: "builder",
-          what: `a row of ${subjectOf(r, esc)} changed on its page, added, deleted with the list's toolbar and, when the list is edited in place, changed there: \`{ "attribute": "<the value checked>", "change" / "add" / "delete" / "${EDIT_IN_LIST}": { "before", "page", "database" } }\`` } },
+          what: `a row of ${subjectOf(r, esc)} added for this check, that row changed on its page, deleted with the list's toolbar and, when the list is edited in place, changed there: \`{ "attribute": "<the value checked>", "change" / "add" / "delete" / "${EDIT_IN_LIST}": { "before", "page", "database" } }\`` } },
     ];
   });
 }
@@ -248,11 +293,13 @@ function handlerCode(bodies, ctx) {
   });
   return { text: sources.join("\n"), missing };
 }
+// The properties that name a data source in a request or in the page's config: such a key means no particular list.
+const PLATFORM_KEYS = new Set(["modelName", "dataSourceName", "itemsAttributeName", "dataSource", "name", "path", "type"]);
 // The names the filed modules give the string `value`: `const ITEMS = "ItemsDS"`, and a property that hands it on.
 function namesOfValue(value, ctx) {
   const text = [...ctx.modules.values()].join("\n");
   const literal = String.raw`["'\`]${reEsc(value)}["'\`]`;
-  return [...text.matchAll(new RegExp(String.raw`(${IDENT})\s*[=:]\s*${literal}`, "g"))].map((m) => m[1]);
+  return [...text.matchAll(new RegExp(String.raw`(${IDENT})\s*[=:]\s*${literal}`, "g"))].map((m) => m[1]).filter((name) => !PLATFORM_KEYS.has(name));
 }
 const saysWord = (text, word) => new RegExp(String.raw`${NOT_IN_WORD}${reEsc(word)}(?![\w$])`).test(text);
 const saysValue = (text, source, ctx) => [source, ...namesOfValue(source, ctx)].some((word) => saysWord(text, word));
@@ -299,11 +346,14 @@ function resolveRowChangeVk(vk, ctx, { absentEntry, esc }) {
   const unfiled = unfiledNote(missing, esc);
   if (!sources.length) return open(`the page's \`modelConfig\` carries no data source for ${wanted}, so the handler was not matched to it`);
   if (!saysWord(text, "modelName")) return open(`the handler of ${code(EVENT_REQUEST)} does not look at ${code("modelName")}: it also runs for the page's own record, and writing the total calls it again — answer ${wanted} only${unfiled}`);
-  const answered = sources.filter((s) => saysValue(text, s, ctx));
-  if (!answered.length) return open(`the handler of ${code(EVENT_REQUEST)} does not name ${wanted} (${RECIPE})${unfiled}`);
-  const left = changesWithoutEvent(ctx, answered).map((change) => unanswered(change, entries, ctx, esc)).filter(Boolean);
-  if (left.length) return open(`${left.join("; ")} (${RECIPE})`);
-  return [DONE, `the page's handlers answer every change of a row of ${codes(answered, esc)}`, "ok"];
+  // The lists of each object: one of them answered is enough, and an object without a list has nothing to answer.
+  const lists = [...new Set(vk.entities)].map((entity) => listSources(ctx, [entity])).filter((of) => of.length)
+    .map((of) => ({ of, answered: of.filter((s) => saysValue(text, s, ctx)) }));
+  const silent = lists.filter((l) => !l.answered.length).flatMap((l) => l.of);
+  if (silent.length) return open(`the handler of ${code(EVENT_REQUEST)} does not name ${codes(silent, esc)} (${RECIPE})${unfiled}`);
+  const left = new Set(lists.flatMap(({ answered }) => changesWithoutEvent(ctx, answered)).map((change) => unanswered(change, entries, ctx, esc)).filter(Boolean));
+  if (left.size) return open(`${[...left].join("; ")} (${RECIPE})`);
+  return [DONE, `the page's handlers answer every change of a row of ${codes(lists.flatMap((l) => l.answered), esc)}`, "ok"];
 }
 
 const known = (v) => v !== undefined && v !== null && v !== "";
