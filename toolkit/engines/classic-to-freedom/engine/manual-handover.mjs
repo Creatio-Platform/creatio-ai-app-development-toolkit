@@ -5,7 +5,7 @@
 //     the process branches on the step's result, or the re-point did not verify) — a recipe complete enough to do it
 //     without the run: the process and its active version, the step, the new page, the page ← process parameter
 //     mapping and the completing buttons.
-import { esc } from "./designspec.mjs";
+import { baseTabText, esc, pagesWithBaseTabsLeft } from "./designspec.mjs";
 import { DESIGNER_READONLY_CHECK, QUALITY_RULES } from "../../_page-quality/engine/quality.mjs";
 import { clioRunOf } from "../../_page-quality/engine/clio-lint.mjs";
 import { completesStep, expectedValidate, stepBehaviour } from "./process-page.mjs";
@@ -97,6 +97,14 @@ export function processRepointSection(info, verifyRows, pageName) {
       "5. Activate the new version (`set-active-business-process-version`). To undo, activate the previous version; running instances stay on the version they started in.", "");
   }
   return L;
+}
+
+// The Classic base tabs no page of the run carries, page by page; nothing when every page accounts for its own.
+export function baseTabsSection(result, built, pageName) {
+  const pages = pagesWithBaseTabsLeft(result, built);
+  if (!pages.length) return [];
+  const lines = pages.flatMap((p) => p.tabs.map((t) => `- ${pageName(p.pageKey)}: ${baseTabText(t)}`));
+  return ["", `## Classic base tabs not migrated (${lines.length})`, "", ...lines];
 }
 
 const classicStepLine = (s) => {

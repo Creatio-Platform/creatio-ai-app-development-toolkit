@@ -22,7 +22,7 @@ import { HEADER_TOP_REGION, resourceKey } from "./engine.mjs"; // canonical reso
 // The guidance item that OWNS the canonical settings for Feed / Attachments, the companion artifact an attachments
 // component is inert without, and the two resolvers that say which plan row is covered by that item. Both constants
 // are NAMES this file renders; neither is a property value.
-import { ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, STANDARD_COMPONENTS_GUIDANCE_ID, analogsOf, cardActionSignals, featureGuidanceId, featureVerifyExtraTypes, featureVerifyType, knownCardActions, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
+import { ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, STANDARD_COMPONENTS_GUIDANCE_ID, analogsOf, cardActionSignals, featureGuidanceId, featureVerifyExtraTypes, featureVerifyType, knownCardActions, widgetFeature, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
 import { ENTITY_RULES_DELIVERABLE, FEATURE_UNAVAILABLE, LIST_DECISION_KIND, LIST_FILTER_TYPE, LIST_GRID, SECRET_TYPE_LABELS, VISIBLE_BINDING, conditionsText, inheritedActionItem, withheldFeatureId, withheldIds } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
 import { NAME_KINDS, bundleCustomNames, foreignNames, handlerEntriesByRequest, isObj, moduleAliases, prefixesOf } from "../../_page-quality/engine/bundle.mjs";
 import { conventionsPlanLines } from "./conventions.mjs";
@@ -369,7 +369,15 @@ function widgetSource(w, formTemplate = null) {
   if (w.base) return "template context — provided by the Freedom template";
   return "native — confirm on-stand";
 }
-function rowsForWidgets(widgets, dcmActive, formTemplate = null) {
+// The Layout region of a widget: a widget whose row names its Classic tab goes to the tab it sits on, and the rest to
+// the region their placement asks for.
+function widgetRegion(w, regionOf) {
+  if (w.placement === "tab-next-to-feed") return "Tab · Next steps (new)";
+  if (w.regionCaption) return `Tab · ${esc(w.regionCaption)}`;
+  const region = regionOf(w.region || HEADER_TOP_REGION);
+  return /^(?:Tab|Side profile|Header)\b/.test(region) ? region : `Tab · ${region}`;
+}
+function rowsForWidgets(widgets, dcmActive, regionOf, formTemplate = null) {
   // When the DCM case is resolved present on-stand (`dcmActive`), the DCM widgets (case progress bar + Next steps)
   // are template/on-stand chrome, NOT page-body layout, and are already covered where it matters: the `### On-stand
   // signals` DCM line ("present → build it"), the DCM template banner (use the progress-bar template that SHIPS
@@ -379,8 +387,7 @@ function rowsForWidgets(widgets, dcmActive, formTemplate = null) {
   // from CLASSIC EVIDENCE in the page body with no resolved case (dcmActive false), the checklist does NOT cover it,
   // so this row is its only mention and MUST stay. Non-DCM widgets (Timeline, Recommendations, Duplicates) always stay.
   return (widgets || []).filter((w) => !(dcmActive && w.signal === "dcm")).map((w) => {
-    const region = w.placement === "tab-next-to-feed" ? "Tab · Next steps (new)" : HEADER_TOP_REGION;
-    return { region, sort: 2, cells: [esc(w.widget), "Component", widgetSource(w, formTemplate), DASH, w.note ? esc(w.note) : DASH] };
+    return { region: widgetRegion(w, regionOf), sort: 2, cells: [esc(w.widget), "Component", widgetSource(w, formTemplate), DASH, w.note ? esc(w.note) : DASH] };
   });
 }
 // the friendly Region label for a card widget is `regionOf(region)`, the SAME resolver every other
@@ -1235,6 +1242,12 @@ function renderFormLayoutBlock(entity, opts, order, byRegion, cs) {
   return out;
 }
 
+// One inherited base tab the run does not migrate, as the plan and the result report say it.
+export const baseTabText = (t) => `**${esc(t.widget)}** — not migrated: ${esc(t.shownWhen)}, and this run did not read that. If users see this tab in Classic, ask for it to be added.`;
+function baseTabsNote(cs) {
+  const tabs = cs.baseTabsNotMigrated || [];
+  return tabs.length ? [...tabs.map((t) => `> Classic base tab ${baseTabText(t)}`), ""] : [];
+}
 // ---- DETAIL FEATURES — what users can do with each related list besides reading its columns ----
 // One block per page: for every related list, one line for its tools menu (the standard menu kept, or each
 // deviation), then a row per quick filter, multi-select change, row styling and summaries; then the details a
@@ -1434,7 +1447,7 @@ export function renderDesignSpec(result, opts = {}) {
     ...rowsForDetails(cs.details, tabRegion),
     ...rowsForFeatures(cs.standardFeatures, tabRegion, formTpl),
     ...rowsForWithheldFeatures(cs.withheldFeatures, tabRegion, opts, statusCtx(result, opts)),
-    ...rowsForWidgets(cs.widgets, cs.dcmActive ?? (result.signals?.dcm?.resolved === true && !!result.signals.dcm.present), formTpl),
+    ...rowsForWidgets(cs.widgets, cs.dcmActive ?? (result.signals?.dcm?.resolved === true && !!result.signals.dcm.present), regionOf, formTpl),
     ...rowsForCardWidgets(cs.cardWidgets, regionOf),
     ...rowsForCardActions(cs.cardActions, result, opts),
     ...rowsForImages([...(cs.images || []), ...fieldImages], regionOf),
@@ -1477,7 +1490,7 @@ export function renderDesignSpec(result, opts = {}) {
   // In the plan a related list's features are read in its own block under `### Child page mappings`
   // (`detailFeaturesInMappings`); the standalone `--spec` keeps them in one table under the Layout.
   const featureBlock = opts.detailFeaturesInMappings ? renderPageSummariesBlock(cs) : renderDetailFeaturesBlock(cs);
-  if (!opts.logicOnly) L.push(...renderFormLayoutBlock(entity, opts, order, byRegion, cs), ...featureBlock);
+  if (!opts.logicOnly) L.push(...renderFormLayoutBlock(entity, opts, order, byRegion, cs), ...baseTabsNote(cs), ...featureBlock);
 
   L.push(...renderLogicSection(cs));
 
@@ -2705,21 +2718,23 @@ function buildLayoutGroupRows(cs, regionOf) {
   // on-stand" while the same fields and grids stood confirmed on the page as a whole.
   const add = (region, label, extra = {}) => {
     const k = top(region);
-    if (!byRegion.has(k)) { byRegion.set(k, { fields: 0, names: [], lists: 0, widgets: [], items: [] }); order.push(k); }
+    if (!byRegion.has(k)) { byRegion.set(k, { fields: 0, names: [], lists: 0, widgets: [], items: [], ownRow: 0 }); order.push(k); }
     const e = byRegion.get(k);
     if (label) e.items.push(label); else { e.fields++; if (extra.name) e.names.push(extra.name); }
     if (extra.list) e.lists++;
     if (extra.widgetType) e.widgets.push(extra.widgetType);
+    if (extra.ownRow) e.ownRow++;
   };
   for (const f of (cs.viewConfigDiff || []).filter(isField)) add(regionOf(f.parentName), null, { name: f.name });
   for (const d of cs.details || []) add(d.tab ? regionOf(d.tab) : "⚠ unplaced", `${esc(d.caption || d.detailSchema || d.entity || "detail")}${d.editable ? " (editable)" : ""} — related list`, { list: true });
-  for (const w of cs.widgets || []) add(w.placement === "tab-next-to-feed" ? "Tab · Next steps (new)" : HEADER_TOP_REGION, esc(w.widget), { widgetType: layoutWidgetType(w) });
+  for (const w of cs.widgets || []) add(widgetRegion(w, regionOf), esc(w.widget), widgetCheck(w));
   for (const w of cs.cardWidgets || []) {
     add(regionOf(w.region), `${esc(w.widgetKey)} (card widget)`);
   }
   return order.map((k) => {
     const e = byRegion.get(k);
     const parts = [];
+    const info = !e.fields && e.ownRow === e.items.length ? { info: "each component here has its own checklist row, which asks for it on the built page" } : {};
     if (e.fields) parts.push(`${e.fields} field${e.fields === 1 ? "" : "s"}`);
     parts.push(...e.items);
     let region = null, caption = null;
@@ -2730,13 +2745,16 @@ function buildLayoutGroupRows(cs, regionOf) {
     // differs from the plan's can still be recognised by what it holds.
     const names = region === "tab" && e.names.length ? { names: e.names } : {};
     const vk = region ? { type: "layout", region, caption, fields: e.fields, ...names, lists: e.lists, widgets: e.widgets.filter(Boolean) } : undefined;
-    return { deliverableId: `layout:${k}`, label: `${k} — ${parts.join(" · ")}`, ...(vk ? { vk } : {}) };
+    return { deliverableId: `layout:${k}`, label: `${k} — ${parts.join(" · ")}`, ...(vk ? { vk } : {}), ...info };
   });
 }
+// How a Layout row checks a widget. A standard feature (the Feed) has a gated row of its own (`gatedFeatures`), and
+// only that row asks for the component: a decision not to build it then closes everything that waits for it.
+const widgetCheck = (w) => (widgetFeature(w.widget) ? { ownRow: true } : { widgetType: layoutWidgetType(w) });
 // The Freedom component a Layout widget resolves to on the built page — the mapping row's `freedom` when it names
 // a component, else inferred from the widget's own name. What the `layout` vk looks for in the region.
 const LAYOUT_WIDGET_TYPE = [[/progress/i, "crt.EntityStageProgressBar"], [/feed|esn/i, "crt.Feed"], [/next steps/i, "crt.NextSteps"],
-  [/attach/i, "crt.FileList"], [/approval|visa/i, "crt.ApprovalList"], [/communication/i, "crt.CommunicationOptions"]];
+  [/attach/i, "crt.FileList"], [/approval|visa/i, "crt.ApprovalList"], [/communication/i, "crt.CommunicationOptions"], [/timeline/i, "crt.Timeline"]];
 function layoutWidgetType(w) {
   if (String(w.freedom || "").startsWith("crt.")) return String(w.freedom).split(/\s|\(/)[0] || "";
   for (const [re, t] of LAYOUT_WIDGET_TYPE) if (re.test(String(w.widget || ""))) return String(t);
@@ -2795,9 +2813,17 @@ function companionRows(feature, pageKey = "main") {
 // A detail Classic never placed waits for the user's approval (`detail-unplaced`): until it is answered nothing is
 // built for it, so it owes no gated row.
 const placed = (x) => !x.unplaced;
+// A widget that is a standard feature (the Feed) is gated like one: a `feature` row is closed only by the component on
+// the page, or by a decision not to build it.
+function gatedFeatures(cs) {
+  const own = (cs.standardFeatures || []).filter(placed);
+  const named = new Set(own.map((s) => s.feature));
+  const fromWidgets = (cs.widgets || []).map((w) => widgetFeature(w.widget)).filter((f) => f && !named.has(f));
+  return [...own, ...fromWidgets.map((feature) => ({ feature, uiShape: "component" }))];
+}
 function standardFeatureRows(cs, pageKey = "main") {
   const rows = [];
-  for (const s of (cs.standardFeatures || []).filter(placed)) {
+  for (const s of gatedFeatures(cs)) {
     const f = s.feature || s.caption || ""; const t = featureVerifyType(f);
     if (!t || s.uiShape === "list") continue; // list-shaped features are covered by "Related lists"
     // the gated row names the component; without the route beside it the builder knows WHAT to produce
@@ -3870,16 +3896,27 @@ export function pageTree(result) {
   const root = { pageKey: "main", label: `${result?.entity || "?"} form page`, node: result };
   return [root, ...subPageNodes(result || {}).map((n) => ({ pageKey: n.pageKey, label: n.schema || n.entity || n.pageKey, node: n }))];
 }
+// The pages carrying a non-empty per-page list the mapper found: the root form page keeps it on its ChangeSet, a
+// sub-page on its node (`carryPageFacts` in migrate.mjs). `{ pageKey, label, found }`.
+const pagesWithFact = (result, field) => pageTree(result).map(({ pageKey, label, node }) => ({ pageKey, label,
+  found: (node === result ? result?.changeSet : node)?.[field] || [] })).filter((p) => p.found.length);
 // THE PAGES THAT WRITE DATA WHEN THEY OPEN, over the whole page tree: the root form page (`main`) and
 // every sub-page node, each with the writes `writesOnOpen` in mapper.mjs found from its open hooks. One walk, so the
 // plan, the task files and the result report name the same pages. `{ pageKey, label, writes }`, empty for none.
 const dataWritingMemo = new WeakMap();   // one walk per result: every task file of a run asks for the same list
 export function dataWritingPages(result) {
   if (result && dataWritingMemo.has(result)) return dataWritingMemo.get(result);
-  const pages = pageTree(result).map(({ pageKey, label, node }) => ({ pageKey, label,
-    writes: (node === result ? result?.changeSet?.writesOnOpen : node.writesOnOpen) || [] })).filter((p) => p.writes.length);
+  const pages = pagesWithFact(result, "writesOnOpen").map(({ pageKey, label, found }) => ({ pageKey, label, writes: found }));
   if (result && typeof result === "object") dataWritingMemo.set(result, pages);
   return pages;
+}
+// THE CLASSIC BASE TABS THE RUN LEAVES BEHIND, over the whole page tree: `{ pageKey, tabs }`, empty for none. A tab
+// whose component is on the built page is not left behind.
+export function pagesWithBaseTabsLeft(result, built) {
+  return pagesWithFact(result, "baseTabsNotMigrated").map(({ pageKey, found }) => {
+    const onPage = new Set(pageOpsOf(pageEntryOf(built || {}, pageKey)).map((o) => o.type));
+    return { pageKey, tabs: found.filter((t) => !onPage.has(layoutWidgetType(t))) };
+  }).filter((p) => p.tabs.length);
 }
 // One write as a plan reads it: when it runs, the call chain from the open hook, and what it writes.
 export function dataWriteText(w) {
@@ -6411,6 +6448,8 @@ export function resolveLayoutVk(vk, ctx) {
   }
   return resolveLayoutTab(vk, ctx, judge);
 }
+// The case widgets have gated rows of their own (`buildCoverageRows`), so a Layout row does not report them absent.
+const CASE_WIDGETS = new Set(["crt.EntityStageProgressBar", "crt.NextSteps"]);
 // The tab branch of resolveLayoutVk, extracted so the parent stays under Sonar's cognitive-complexity ceiling.
 // `judge` is the parent's closure (it reads vk.fields/lists/widgets), passed in unchanged.
 function resolveLayoutTab(vk, ctx, judge) {
@@ -6439,7 +6478,10 @@ function resolveLayoutTab(vk, ctx, judge) {
   const fits = (vk.names || []).length ? []
     : tabs.filter((c) => c.type !== "crt.TabPanel" && unclaimed(c) && size(c) === wantCount && judge(c, "")[2] === "ok");
   if (fits.length === 1) return claim(fits[0], " (matched by content — its caption did not word-match)");
-  // 4. No match: which tab holds these is a placement fact to confirm on the stand, not a machine failure that
+  // 4. A widget no other row asks for, and it is nowhere on the page: the page lacks it, whichever tab was meant.
+  const absent = (vk.widgets || []).filter((w) => !CASE_WIDGETS.has(w) && !ctx.hasType(w));
+  if (absent.length) return ["⚠ verify", `no ${absent.join(", no ")} on the built page`, "unverified"];
+  // 5. No match: which tab holds these is a placement fact to confirm on the stand, not a machine failure that
   // spawns a repair against a correctly built page. The page-wide Fields / Related-lists rows still gate whether
   // the CONTENT exists at all.
   const tabList = tabs.length ? `: ${tabs.map((t) => esc(t.name)).join(", ")}` : "";
@@ -6934,7 +6976,7 @@ const VERIFY_FIELD_RE = /^crt\.(Input|ComboBox|DateTimePicker|Checkbox|NumberInp
 const LAYOUT_FIELD_RE = /^crt\.(Input|ComboBox|DateTimePicker|Checkbox|NumberInput|MoneyInput|ColorEdit|TextArea|MultilineInput|RichTextEdit|ImageInput|PhoneInput|EmailInput|RadioGroup|IconRadioButton)$/;
 // The widgets a region can hold besides fields and related lists. Written out for the reason `TAB_TYPES` gives: the
 // component index has no category for them (two carry one, `media` and `communication`, which other types share).
-export const LAYOUT_WIDGETS = new Set(["crt.Feed", "crt.EntityStageProgressBar", "crt.NextSteps", "crt.FileList", "crt.CommunicationOptions", "crt.ApprovalList", "crt.Approval"]);
+export const LAYOUT_WIDGETS = new Set(["crt.Feed", "crt.EntityStageProgressBar", "crt.NextSteps", "crt.FileList", "crt.CommunicationOptions", "crt.ApprovalList", "crt.Approval", "crt.Timeline"]);
 function collectLayout(node, acc) {
   if (Array.isArray(node)) { for (const n of node) { collectLayout(n, acc); } return acc; }
   if (!node || typeof node !== "object") return acc;

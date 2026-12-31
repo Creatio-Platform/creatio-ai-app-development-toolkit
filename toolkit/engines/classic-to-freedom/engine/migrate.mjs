@@ -1436,10 +1436,12 @@ function publishPage(node, baseKey, alt, dedupeId, rowsFor) {
   node.pageKey = baseKey;
   node.pageRows = rowsFor(baseKey);
 }
-// The per-page facts the root plan reads off a folded sub-page: the data it writes when it opens (the plan names the
-// page) and the facts the plan-time detectors read. Every fold site carries them the same way.
+// The per-page facts the root plan reads off a folded sub-page: the data it writes when it opens, the base tabs it
+// leaves behind (the plan and the report name the page for both), and the facts the plan-time detectors read. Every
+// fold site carries them the same way.
 function carryPageFacts(node, res) {
   node.writesOnOpen = res.changeSet?.writesOnOpen;
+  node.baseTabsNotMigrated = res.changeSet?.baseTabsNotMigrated;
   node.planSignals = res.changeSet?.planSignals;
 }
 // Fold each child page (recursive sub-migration) via foldSubPage, writing the mapping onto each childPages entry.

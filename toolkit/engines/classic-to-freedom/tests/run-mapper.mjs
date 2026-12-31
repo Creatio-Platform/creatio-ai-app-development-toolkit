@@ -4,6 +4,7 @@ import { runConventionsChecks } from "./run-mapper-conventions.mjs";
 import { runPlanLayoutChecks } from "./run-mapper-plan-layout.mjs";
 import { runDetailFeaturesChecks } from "./run-mapper-detail-features.mjs";
 import { runInheritedConditionsChecks } from "./run-mapper-inherited-conditions.mjs";
+import { runBaseTabsChecks } from "./run-mapper-base-tabs.mjs";
 import { runSilentDropsChecks } from "./run-mapper-silent-drops.mjs";
 import { runHonestVerdictChecks } from "./run-mapper-honest-verdict.mjs";
 import { runProcessPageChecks } from "./run-mapper-process-page.mjs";
@@ -1165,9 +1166,9 @@ check("#6: ActivityDetailV2 → Activities feature, freedom label does NOT say T
   sf("ApplicantActivityDetailV2")?.feature === "Activities" && !/Timeline/i.test(sf("ApplicantActivityDetailV2")?.freedom ?? ""));
 check("#6/#11: entity-prefixed variant (ApplicantEmailDetailV2) matched as Emails via suffix",
   sf("ApplicantEmailDetailV2")?.feature === "Emails");
-check("#7: FileDetailV2 (Attachments) flagged templateProvided + 'do NOT create' note",
+check("#7: FileDetailV2 (Attachments) flagged templateProvided + a note to merge onto the shipped component or insert one",
   sf("FileDetailV2")?.templateProvided === true
-  && featCs.needsDecision.some(n => n.kind === "standard-feature" && n.item === "FileDetailV2" && /do NOT create/i.test(n.reason)));
+  && featCs.needsDecision.some(n => n.kind === "standard-feature" && n.item === "FileDetailV2" && /merge onto the component it ships or insert one/i.test(n.reason)));
 check("#14: structural tab/group GridContainer carries a 2-column grid (Freedom tab convention, not a 24-track dump)",
   featCs.viewConfigDiff.some(o => o.values?.type === "crt.GridContainer" && Array.isArray(o.values.columns) && o.values.columns.length === 2));
 check("#15: a resource-key detail caption → detail-caption decision (resolve, don't invent)",
@@ -3858,9 +3859,9 @@ check("widgets: Recommendations is inherited base-template chrome — hidden fro
 // s48 — base-seed WIDGET-CHROME gate. The Freedom base template DEFINES DCM / Feed / Timeline / Duplicates /
 // Recommendations universally, so their mere presence in the merged page is NOT proof the classic page had the
 // widget — emitting on presence leaked base chrome onto every record page AND every detail/child fold. A base
-// widget now emits ONLY with real evidence: (1) a classic (non-seed) layer contributed the container or an
-// ANCESTOR (Feed's ESNFeedContainer sits under the classic-touched ESNTab), or (2) — for DCM, which never lives
-// in the page body on a case-driven page like Applicant — the resolved on-stand `signals.dcm`.
+// widget emits on one of three grounds: (1) a classic (non-seed) layer contributed the container or an ANCESTOR,
+// (2) for DCM, which never lives in the page body on a case-driven page like Applicant, the resolved on-stand
+// `signals.dcm`, or (3) its mapping row says the base page shows it by default (the Feed).
 const chromeSeed = L("Tpl", { diff: [
   di({ name: "Tabs", itemType: 15 }),
   di({ name: "ESNTab", itemType: 0, parentName: "Tabs" }),
@@ -10984,6 +10985,7 @@ runPlanAdjustmentChecks({ check, renderVerify, run: m12Run, opts: m12Opts });
 runConventionsChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX, ENGINE_DIR });
 runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runInheritedConditionsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
+runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });

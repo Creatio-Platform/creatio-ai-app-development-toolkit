@@ -29,7 +29,7 @@ import path from "node:path";
 import { readTextIfPresent } from "./fsatomic.mjs";
 import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection, isFiledModule, ACCEPTED_IMPORT_MARK } from "./designspec.mjs";
 import { holdsBlocks } from "./block-sizing.mjs";
-import { classicStepsSection, designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
+import { baseTabsSection, classicStepsSection, designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
 import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES, isPageOnlyAddOn } from "./stand-changes.mjs";
 import { readDecisionLog, parseDecisionLog, orchestratorDecisions, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds, approvedOmissions, featureKey } from "./directives.mjs";
 import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, unreadableImports, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, findTaskByHandle, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
@@ -1719,6 +1719,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     ...standChangesSection(standChanges, { unread: worklogRead.unread }),
     ...processRepointSection(result?.processPage, verifyRes?.rows, pageName),
     ...classicStepsSection(result?.classicProcessSteps),
+    ...baseTabsSection(result, built, pageName),
     ...designerBindingsSection(built, pageName),
     ...(machineOpen.length ? ["", ...machineOpen] : []),
     "", ...tasksSection(tasks, perTask, pageName, machineOpen.length ? ++sec : sec),
