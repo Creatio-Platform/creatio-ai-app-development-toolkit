@@ -55,6 +55,9 @@ Provenance (important):
   package (no customer data): every page-writing task of the run, in queue order, with its status, its `order` and its last
   `Browser checks:` line, and `unsaved: true` on the tasks whose notes say they saved no page. Generated from the
   run's `build-tasks/`; `run-tasks.mjs` asserts the run's browser verdict from it, with and without `Page saved: no`.
+- `list-reload-browser/` — **recorded** on a local Creatio stand, synthetic object and records (no customer data): a page
+  whose list loses rows when a handler updates them and then reloads the list, the 27 recorded trials and the browser
+  test that counts the rows. `run-mapper-list-reload.mjs` reads the page and the trials.
 - `dashboard-widgets/` — **reduced** from a customer record page that a migration rebuilt with the section's
   dashboards as tabs; the object, packages, captions, record ids and quotes are replaced.
   `earlier-run/migration-RecordPage/` is the record-page migration folder (`decisions.md`

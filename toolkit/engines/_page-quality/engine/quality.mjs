@@ -6,7 +6,8 @@
 // a handler chain cut short, a read that pages through every row, a write whose failure nobody sees, and the rest of
 // `CLIO_RULES`. This file adds what only the whole run can see — code copied between pages and modules, a value two
 // modules declare, an export nobody uses, a call written out where a module wraps it, a page without its own module, a
-// record reload that loses its parameters through a helper of another module —
+// record reload that loses its parameters through a helper of another module, a list reload that follows updates of the
+// list's rows —
 // and the plan codes left in comments, the strings nobody shows and the SDK members outside the documented surface.
 //
 // Two `--verify` rows read it. The `Page code` row (codemap.mjs) holds a page's function length, its duplicated
@@ -21,10 +22,11 @@
 // that hold outside a page section run over those too: the read-back files each module's source (`built.modules`),
 // and a page carries the findings of every module it imports, directly or through another module.
 import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFunction, lineOf, walkAstBounded } from "./ast.mjs";
-import { GUID_RE, bundleDeps, importedModulesOf, moduleSection } from "./bundle.mjs";
+import { GUID_RE, bundleDeps, importedModulesOf, moduleSection, pageDataOf } from "./bundle.mjs";
 import { nearCopies, literalConstantsOf, reimplementedExports, bindingNames } from "./nearcopy.mjs";
 import { SDK_SURFACE_RULE, undocumentedSdkFindings } from "./runtime-rules.mjs";
-import { RECORD_RELOAD_RULE, recordReloads } from "./reload-rules.mjs";
+import { DEFAULT_PRIMARY_SOURCE, RECORD_RELOAD_RULE, readRun, recordReloads } from "./reload-rules.mjs";
+import { LIST_RELOAD_RULE, listReloadsAfterUpdate } from "./list-reload-rules.mjs";
 import { CLIO_RULES, UNKNOWN_CLIO_RULE, clioRunOf, applyClioPolicy, unparsedFiles } from "./clio-lint.mjs";
 
 export const QUALITY_RULES = Object.freeze({
@@ -42,6 +44,7 @@ export const QUALITY_RULES = Object.freeze({
   sharedExportReimplemented: "shared-export-reimplemented",
   undocumentedSdkMember: SDK_SURFACE_RULE,
   recordReloadLosesParameters: RECORD_RELOAD_RULE,
+  listReloadAfterRowUpdate: LIST_RELOAD_RULE,
 });
 
 // The rules the `Page code` row holds; no `Code quality` row repeats them.
@@ -68,6 +71,7 @@ export const QUALITY_ROW_RULES = Object.freeze([
   { rule: QUALITY_RULES.classicApiInFreedomCode, label: "no raw `DataService` URL and no Classic `Terrasoft` global — send a platform request or use the SDK" },
   { rule: QUALITY_RULES.fixedWaitBeforeRead, label: "no fixed wait before reading data another operation produces — wait for its own result or message" },
   { rule: QUALITY_RULES.recordReloadLosesParameters, label: "no `crt.LoadDataRequest` for the page's primary data source without `useLastLoadParameters: true`, also through a helper — the page would show and save another record" },
+  { rule: QUALITY_RULES.listReloadAfterRowUpdate, label: "no reload of a list after `sdk.Model` updates of its rows, also through a helper — the page reads those rows again by itself, and the reload can empty the list" },
   { rule: QUALITY_RULES.fieldChangeSavesRecord, label: "no field change that saves the record (a change handler sending `crt.SaveRecordRequest`, or a plain write that starts one), unless a decision keeps it" },
   { rule: QUALITY_RULES.undocumentedPlatformApi, label: "no `crt.*` request outside the documented platform requests" },
   { rule: QUALITY_RULES.undocumentedSdkMember, label: "no SDK member outside the documented platform surface (`registry/platform-surface.json`; noted)" },
@@ -92,9 +96,10 @@ export const QUALITY_ROW_RULES = Object.freeze([
 export const CLIO_ROW_RULES = Object.freeze(new Set([...Object.values(CLIO_RULES), UNKNOWN_CLIO_RULE]));
 
 // The rules that read the run's module bodies (`built.modules`); without them these rows say nothing was checked.
-// The record-reload rule reads the page's own code too, whatever modules were filed.
+// The two reload rules read the page's own code too, whatever modules were filed.
 export const MODULE_BODY_RULES = Object.freeze([QUALITY_RULES.duplicateAcrossModules, QUALITY_RULES.sharedValueInTwoModules,
-  QUALITY_RULES.unusedModuleExport, QUALITY_RULES.wrappedCallInlined, QUALITY_RULES.sharedExportReimplemented, QUALITY_RULES.recordReloadLosesParameters]);
+  QUALITY_RULES.unusedModuleExport, QUALITY_RULES.wrappedCallInlined, QUALITY_RULES.sharedExportReimplemented,
+  QUALITY_RULES.recordReloadLosesParameters, QUALITY_RULES.listReloadAfterRowUpdate]);
 
 // A named helper smaller than this many AST nodes (`v => v`) is not worth moving to a module, so copies of it are
 // not reported.
@@ -470,7 +475,8 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
   reportPagesWithoutModule(byPage, pages);
   reportCopiedHandlers(byPage, bindings);
   byPage.modules = new Map();
-  if (!modules || !keys.length) { reportRecordReloads(byPage, pages, bindings, []); return; }
+  const pageModules = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
+  if (!modules || !keys.length) { reportReloads(byPage, pages, bindings, pageModules, []); return; }
   const recordOf = (moduleName) => {
     const key = moduleOwner(moduleName, pages, keys);
     if (!byPage.modules.has(key)) byPage.modules.set(key, { findings: [], unreadable: [] });
@@ -485,10 +491,9 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
   // A function on either side of a reported copy is not reported again as doing what an export does: which side the
   // copy check calls the copy follows the modules' names, not which one is shared.
   const copied = new Set([...reportModuleCopies(read, byPage, report), ...reportNearCopies(read, report)]);
-  const pageModules = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
   reportReimplementedExports(read, pageModules, wholeRun, (fn) => copied.has(fn), report);
   reportSharedValues(read, report);
-  reportRecordReloads(byPage, pages, bindings, read, report);
+  reportReloads(byPage, pages, bindings, pageModules, read, report);
   const importers = importerFacts(pages, byPage, bindings, read);
   // Judged only where every user is a run page or a run module: a run page's own `<PageSchema>Module`, and a module a
   // build task of this run created (`created`). A module an earlier run created (a shared module a section migrated
@@ -789,37 +794,57 @@ function reportSharedValues(read, report) {
 // The callers a finding names; more are counted.
 const LISTED_CALLERS = 3;
 
-// The primary data source a page model declares, as a list. The page optimizer hands the model as source text.
-function primaryNamesOf(modelConfig) {
-  const names = [];
-  if (typeof modelConfig !== "string") names.push(modelConfig?.primaryDataSourceName);
-  else {
-    const root = parseJsExpression(modelConfig);
-    if (root) walkAstBounded(root, (n) => { if (n.type === "Property" && staticPropKey(n) === "primaryDataSourceName") names.push(n.value.value); });
-  }
-  return names.filter((n) => typeof n === "string" && n);
-}
-
 const markUnreadable = (page, section) => { if (!page.unreadable.includes(section)) page.unreadable.push(section); };
 
-// A reload of a page's primary data source that loses its parameters (reload-rules.mjs), once per request, on the page
-// or the module that writes the request, with the calls that lead to it.
-function reportRecordReloads(byPage, pages, bindings, read, report) {
-  const rule = QUALITY_RULES.recordReloadLosesParameters;
+// The object of each list data source of the pages a source serves. A name that is no list on one of them, or a list of
+// another object, says nothing about the code they share. Neither does a name in `except`.
+function listsOf(sourcesOfPages, except) {
+  const objects = new Map();
+  for (const [name, object] of sourcesOfPages.flat()) objects.set(name, new Set([...(objects.get(name) || []), object]));
+  return new Map([...objects].filter(([name, all]) => all.size === 1 && !all.has(null) && !except.includes(name)).map(([name, [object]]) => [name, object]));
+}
+
+// The reloads that lose the record of a page or the rows of a list, on the page or the module that writes them.
+// `pageModules` are the pages' own modules. In any other module the name of a primary data source can be the one of
+// every page, since they mostly share it, so it names no list there.
+function reportReloads(byPage, pages, bindings, pageModules, read, report) {
   const keys = Object.keys(pages);
-  const primaryNames = new Map(keys.map((key) => [key, primaryNamesOf(pages[key]?.modelConfig)]));
+  const data = new Map(keys.map((key) => [key, pageDataOf(pages[key])]));
+  const namesOf = (pageKeys) => pageKeys.map((key) => data.get(key).primaryName).filter(Boolean);
+  const listNames = (pageKeys, except = []) => listsOf(pageKeys.map((key) => data.get(key).dataSources), except);
   const sections = keys.flatMap((key) => (byPage.get(key)?.asts || []).map(({ section, ast }) => ({ root: ast, deps: bindings.get(key) || new Map(),
-    primaryNames: primaryNames.get(key), unread: () => markUnreadable(byPage.get(key), section), place: (line) => `page ${codeName(key)} ${section} line ${line}`,
-    file: (line, text) => byPage.get(key).findings.push(finding(rule, section, line, text)) })));
-  const modules = read.map((m) => ({ moduleName: m.name, root: m.factory.body, returned: m.returned, deps: m.argOf,
-    primaryNames: keys.filter((key) => byPage.get(key)?.modules?.includes(m.name)).flatMap((key) => primaryNames.get(key)), place: (line) => `${codeName(m.name)} line ${line}`, file: (line, text) => report(m.name, rule, line, text) }));
-  const { reloads, unread } = recordReloads([...sections, ...modules]);
+    primaryNames: namesOf([key]), lists: listNames([key]), unread: () => markUnreadable(byPage.get(key), section), place: (line) => `page ${codeName(key)} ${section} line ${line}`,
+    file: (rule, line, text) => byPage.get(key).findings.push(finding(rule, section, line, text)) })));
+  const modules = read.map((m) => {
+    const importers = keys.filter((key) => byPage.get(key)?.modules?.includes(m.name));
+    const primaryNames = namesOf(importers);
+    const lists = listNames(importers, pageModules.has(m.name) ? [] : [DEFAULT_PRIMARY_SOURCE, ...primaryNames]);
+    return { moduleName: m.name, root: m.factory.body, returned: m.returned, deps: m.argOf, primaryNames, lists,
+      place: (line) => `${codeName(m.name)} line ${line}`, file: (rule, line, text) => report(m.name, rule, line, text) };
+  });
+  const run = readRun([...sections, ...modules]);
+  reportRecordReloads(run);
+  reportListReloads(run);
+}
+
+// A reload of a page's primary data source that loses its parameters (reload-rules.mjs), once per request, with the
+// calls that lead to it.
+function reportRecordReloads(run) {
+  const { reloads, unread } = recordReloads(run);
   for (const source of unread) source.unread?.();
   for (const { source, line, names, callers } of reloads) {
     const more = callers.length > LISTED_CALLERS ? ` and ${callers.length - LISTED_CALLERS} more` : "";
     const passedBy = callers.length ? `; called from ${callers.slice(0, LISTED_CALLERS).join(", ")}${more}` : "";
-    source.file(line, `${codeName("crt.LoadDataRequest")} reloads ${names.map(codeName).join(", ")} without ${codeName("useLastLoadParameters: true")}, so the page reads the first record`
+    source.file(QUALITY_RULES.recordReloadLosesParameters, line, `${codeName("crt.LoadDataRequest")} reloads ${names.map(codeName).join(", ")} without ${codeName("useLastLoadParameters: true")}, so the page reads the first record`
       + ` of its object and saves into it — add it to the request's ${codeName("config")}, or send ${codeName("refreshDataConfig")} with ${codeName("RefreshSpecific")}${passedBy}`);
+  }
+}
+
+// A reload of a list after its rows were updated (list-reload-rules.mjs), once per place and list.
+function reportListReloads(run) {
+  for (const { source, line, list, object, updatedAt } of listReloadsAfterUpdate(run)) {
+    source.file(QUALITY_RULES.listReloadAfterRowUpdate, line, `the list ${codeName(list)} is reloaded after ${codeName("sdk.Model")} updated rows of ${codeName(object)} (${updatedAt}), and the page reads those rows again by itself`
+      + ` — the reload is aborted and the list can lose its rows; remove the reload, ${codeName("useLastLoadParameters")} does not help`);
   }
 }
 

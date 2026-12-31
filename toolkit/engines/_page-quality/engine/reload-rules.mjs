@@ -12,15 +12,15 @@ import { memberKey } from "./bundle.mjs";
 
 export const RECORD_RELOAD_RULE = "record-reload-loses-parameters";
 // The name the page templates give the primary data source.
-const DEFAULT_PRIMARY_SOURCE = "PDS";
+export const DEFAULT_PRIMARY_SOURCE = "PDS";
 
-const LOAD_REQUEST = "crt.LoadDataRequest";
+export const LOAD_REQUEST = "crt.LoadDataRequest";
 const KEEP_PARAMETERS = "useLastLoadParameters";
 // Keys that make the request safe: explicit parameters name the record to read, and a refresh keeps the parameters.
 const SAFE_KEYS = ["parameters", "refreshDataConfig"];
 const REQUEST_KEYS = new Set(["type", "dataSourceName", "config", ...SAFE_KEYS]);
 // A path step that stands for every element of a list.
-const EACH = Symbol("each element");
+export const EACH = Symbol("each element");
 const LIST_CALLBACKS = new Set(["map", "forEach", "flatMap", "filter", "some", "every"]);
 // Limits of the search. A value past any of them counts as one that cannot be read.
 const MAX_STEPS = 40;
@@ -28,15 +28,15 @@ const MAX_PATH = 6;
 const MAX_RESOLVED = 2000;
 const MAX_STATES = 500;
 
-const UNKNOWN = Object.freeze({ kind: "unknown" });
+export const UNKNOWN = Object.freeze({ kind: "unknown" });
 const MISSING = Object.freeze({ kind: "missing" });
 
 // ---- scopes: what each name of a source stands for ----
 
-// Reads one source: its scopes, the load requests it writes, the calls it makes and the objects it copies into another
-// one. A body the bounded walk refuses is not read further and has no scope.
+// Reads one source: its scopes, its functions, the load requests it writes, the calls it makes and the objects it copies
+// into another one. A body the bounded walk refuses is not read further and has no scope.
 function readSource(root, source) {
-  const out = { ...source, requests: [], calls: [], changes: [], copies: [], listOf: new Map(), scope: null };
+  const out = { ...source, requests: [], calls: [], changes: [], copies: [], functions: [], scopes: new Map(), listOf: new Map(), scope: null };
   const { truncated } = walkAstBounded(root, () => {});
   if (truncated) return out;
   out.scope = newScope(null, out);
@@ -44,8 +44,7 @@ function readSource(root, source) {
   if (root.type === "BlockStatement") for (const st of root.body) visit(st, out.scope, out);
   else visit(root, out.scope, out);
   for (const change of out.changes) markChanged(change);
-  const completed = new Set(out.changes.flatMap(completedLiterals));
-  out.requests = out.requests.filter((r) => !completed.has(r.node));
+  out.copies.push(...out.changes.flatMap(completedObject));
   return out;
 }
 
@@ -53,6 +52,8 @@ const newScope = (parent, source) => ({ parent, source, names: new Map() });
 
 function visit(node, scope, out) {
   const inner = enterScope(node, scope);
+  if (isFunction(node)) out.functions.push(node);
+  if (node.type === "ObjectExpression" || node.type === "CallExpression") out.scopes.set(node, inner);
   if (node.type === "VariableDeclaration") declareVariables(node, inner);
   if (node.type === "ObjectExpression") out.requests.push(...loadRequestOf(node, inner));
   out.changes.push(...changesOf(node).map((change) => ({ ...change, scope: inner })));
@@ -87,17 +88,22 @@ function changesOf(node) {
 function copiesOf(node) {
   if (node.type === "CallExpression" && isObjectCall(node, "assign")) return node.arguments.map((source) => ({ source, completes: true }));
   if (node.type !== "ObjectExpression") return [];
-  const spreads = node.properties.filter((p) => p.type === "SpreadElement");
-  const completes = spreads.length > 1 || node.properties.some((p) => REQUEST_KEYS.has(staticPropKey(p)));
-  return spreads.map((p) => ({ source: p.argument, completes }));
+  const completes = namesRequest(node);
+  return spreadsOf(node).map((p) => ({ source: p.argument, completes }));
 }
+
+const spreadsOf = (node) => node.properties.filter((p) => p.type === "SpreadElement");
+
+// Whether an object literal says something about the request itself: it has one of its keys, or takes keys from more
+// than one object.
+export const namesRequest = (node) => spreadsOf(node).length > 1 || node.properties.some((p) => REQUEST_KEYS.has(staticPropKey(p)));
 
 // The binding a member chain starts from and the path it reads: `config.keep` is `keep` of the binding `config`.
 function targetOf({ target, scope }) {
   const path = [];
   let node = target;
   for (; node?.type === "MemberExpression"; node = node.object) path.unshift(memberKey(node));
-  return { path, binding: node?.type === "Identifier" ? lookup(node.name, scope) : null };
+  return { path, root: node, binding: node?.type === "Identifier" ? lookup(node.name, scope) : null };
 }
 
 // The binding a compared name gets its value from: a local that is read from a parameter stands for that parameter.
@@ -121,11 +127,11 @@ function markChanged(change) {
   if (change.value && !path.length) binding.literals.push(change.value);
 }
 
-// The literals a name can hold that get a key of the request after they are written.
-function completedLiterals(change) {
-  const { path, binding } = targetOf(change);
+// The object that gets a key of the request after it is written, as a copy that completes it: neither is what is sent.
+function completedObject(change) {
+  const { path, root } = targetOf(change);
   const completes = change.merged || (change.value && path.length > 0 && (path[0] === null || REQUEST_KEYS.has(path[0])));
-  return completes && binding?.assigned ? [binding.node, ...binding.literals] : [];
+  return completes ? [{ source: root, completes, scope: change.scope }] : [];
 }
 
 // A path whose value an assignment to `assigned` can change. A computed key (null) can be any key.
@@ -187,9 +193,10 @@ function loadRequestOf(node, scope) {
 // ---- values ----
 
 // What the value at `path` inside an expression can be, as a list of terms: `{ kind: "node" }` (a literal, a function,
-// an object), `{ kind: "param" }` (whatever the callers of a function pass), missing, or unknown. A param term carries
-// the `fallbacks` that apply when its caller leaves the value out.
-function resolve(node, path, scope, modules) {
+// an object), `{ kind: "made" }` (what a call or a `new` returns), `{ kind: "param" }` (whatever the callers of a
+// function pass), missing, or unknown. A param term carries the `fallbacks` that apply when its caller leaves the value
+// out.
+export function resolve(node, path, scope, modules) {
   return resolveStep(node, path, scope, { modules, left: MAX_RESOLVED }, 0);
 }
 
@@ -232,10 +239,13 @@ function resolveStep(node, path, scope, search, steps) {
     case "ConditionalExpression": return [...go(node.consequent), ...go(node.alternate)];
     case "LogicalExpression": return resolveLogical(node, path, scope, go, readFallback);
     case "AwaitExpression": return go(node.argument);
-    case "CallExpression": return isObjectCall(node, "freeze") ? go(node.arguments[0]) : [UNKNOWN];
+    case "CallExpression": return isObjectCall(node, "freeze") ? go(node.arguments[0]) : madeBy(node, path);
+    case "NewExpression": return madeBy(node, path);
     default: return path.length || !(node.type === "Literal" || isFunction(node)) ? [UNKNOWN] : [{ kind: "node", node }];
   }
 }
+
+const madeBy = (node, path) => [path.length ? UNKNOWN : { kind: "made", node }];
 
 // `a && b` gives `b` or nothing useful. `a || b` and `a ?? b` give `b` when `a` is missing.
 function resolveLogical(node, path, scope, go, readFallback) {
@@ -267,23 +277,23 @@ function resolveProperty(node, path, scope, go, readFallback, end = node.propert
   for (let i = end - 1; i >= 0; i--) {
     const p = node.properties[i];
     if (p.type === "SpreadElement") return withFallbacks(path, [{ at: 1, node, path, scope, before: i }], (at) => go(p.argument, at, scope), readFallback);
-    if (staticPropKey(p) === null) return [UNKNOWN];
-    if (staticPropKey(p) === key) return go(p.value, rest, scope);
+    const names = p.computed ? go(p.key, [], scope).map(literalOf) : [staticPropKey(p)];
+    if (names.length !== 1 || names[0] == null) return [UNKNOWN];
+    if (String(names[0]) === key) return go(p.value, rest, scope);
   }
   return [MISSING];
 }
 
-const literalOf = (term) => (term.kind === "node" && term.node.type === "Literal" ? term.node.value : undefined);
+export const literalOf = (term) => (term.kind === "node" && term.node.type === "Literal" ? term.node.value : undefined);
 
 // ---- the rule ----
 
-// `reloads`: every load request of the run that can reload a primary data source and lose its parameters, as `{ source,
-// line, names, callers }`: the source it is written in, the primary names it can get and the calls that lead to it.
-// `unread`: the sources too long to search.
-// `sources` are the run's page sections and modules, `{ root, deps, primaryNames, place(line), moduleName?, returned? }`:
-// the module each import name is bound to, the primary data source names its pages declare, and how a finding names a
-// line of it.
-export function recordReloads(sources) {
+// Reads the sources of a run once, for every rule that follows values through them: `{ read, modules, callsOf, copied }`,
+// with the calls of a function and the object literals that are not sent as they are written.
+// `sources` are the run's page sections and modules, `{ root, deps, primaryNames, lists, place(line), moduleName?,
+// returned? }`: the module each import name is bound to, the primary data source names its pages declare, the object of
+// each list data source they show, and how a finding names a line of it.
+export function readRun(sources) {
   const read = sources.map((s) => readSource(s.root, { ...s, primary: new Set([DEFAULT_PRIMARY_SOURCE, ...s.primaryNames]) }));
   const modules = new Map(read.filter((s) => s.moduleName).map((s) => [s.moduleName, s]));
   let index = null;
@@ -291,7 +301,13 @@ export function recordReloads(sources) {
     index ??= callIndex(read, modules);
     return index.get(fn) || [];
   };
-  const copied = copiedLiterals(read, modules, callsOf);
+  return { read, modules, callsOf, copied: copiedLiterals(read, modules, callsOf) };
+}
+
+// `reloads`: every load request of the run that can reload a primary data source and lose its parameters, as `{ source,
+// line, names, callers }`: the source it is written in, the primary names it can get and the calls that lead to it.
+// `unread`: the sources too long to search.
+export function recordReloads({ read, modules, callsOf, copied }) {
   const reloads = [];
   for (const source of read) {
     for (const request of source.requests.filter((x) => !copied.has(x.node))) {
@@ -304,20 +320,21 @@ export function recordReloads(sources) {
   return { reloads, unread: read.filter((s) => !s.scope) };
 }
 
-// The object literals that are copied into another object: directly, through a name of this or another module, or by a
-// helper that completes the request it gets.
+// The object literals that are copied into another object or completed after they are written: directly, through a name
+// of this or another module, or by a helper that completes the request it gets.
 function copiedLiterals(read, modules, callsOf) {
   const out = new Set();
   for (const { source, completes, scope } of read.flatMap((s) => s.copies)) {
-    const { binding } = targetOf({ target: source, scope });
+    const { path, binding } = targetOf({ target: source, scope });
+    const written = [...(path.length ? [] : [binding?.node]), ...(binding?.literals || [])];
     const terms = resolve(source, [], scope, modules);
     const passed = completes ? terms.filter((t) => t.kind === "param").flatMap((t) => callsOf(t.fn).flatMap((call) => argumentOf(t, call, modules))) : [];
-    for (const node of [...[...terms, ...passed].map((t) => t.node), ...(binding?.literals || [])]) out.add(node);
+    for (const node of [...[...terms, ...passed].map((t) => t.node), ...written]) out.add(node);
   }
   return out;
 }
 
-const unique = (xs) => [...new Set(xs)];
+export const unique = (xs) => [...new Set(xs)];
 
 // The calls of each function of the run.
 function callIndex(read, modules) {
@@ -368,7 +385,7 @@ function unsafeUses(request, modules, callsOf) {
 const mayDropParameters = (t) => t.kind === "param" || t === MISSING || literalOf(t) === false;
 
 // What one call passes for a parameter: the argument, or a fallback of the parameter when the call leaves it out.
-function argumentOf(term, call, modules) {
+export function argumentOf(term, call, modules) {
   const args = call.node.arguments;
   if (args.slice(0, term.index + 1).some((a) => a.type === "SpreadElement")) return [UNKNOWN];
   const read = (node, path, scope) => resolve(node, path, scope, modules);

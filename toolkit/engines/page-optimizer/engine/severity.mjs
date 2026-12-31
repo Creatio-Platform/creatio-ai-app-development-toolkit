@@ -7,7 +7,7 @@ import { CLIO_RULES as C, UNKNOWN_CLIO_RULE } from "../../_page-quality/engine/c
 
 // A page that breaks at run time, or loses data, or hides a failure.
 const HIGH = [C.handlerWithoutNext, C.uncheckedWriteResult, C.classicApiInFreedomCode, C.fieldChangeSavesRecord,
-  Q.recordReloadLosesParameters];
+  Q.recordReloadLosesParameters, Q.listReloadAfterRowUpdate];
 // Code that works today and costs the developer later.
 const MEDIUM = [C.catchLogOnly, C.catchDiscardsError, C.numericComparisonType, C.sequentialAwaits, C.guidLiteral,
   C.requestWithoutSender, C.pagedReadLoop, C.rightsReadNotBatched, C.designerReadonlyBinding, C.widgetFilterPinnedRecord,
