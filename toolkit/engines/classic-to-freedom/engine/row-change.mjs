@@ -308,7 +308,9 @@ export function rowChangeRows(changes, pageKey, esc) {
 // ---- the plan-vs-built rows ------------------------------------------------------------------------------------------
 
 const open = (text) => [VERIFY, text, "unverified"];
-const NOT_CODE = /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
+const quoted = (quote) => String.raw`${quote}(?:[^${quote}\\]|\\.)*${quote}`;
+const STRINGS = ['"', "'", "`"].map(quoted).join("|");
+const NOT_CODE = new RegExp(String.raw`(${STRINGS})|/\*[\s\S]*?\*/|//[^\n]*`, "g");
 const withoutComments = (source) => source.replace(NOT_CODE, (_match, text) => text ?? " ");
 // What the handlers of a request run: their own code and that of every module function they reach.
 function handlerCode(bodies, ctx) {

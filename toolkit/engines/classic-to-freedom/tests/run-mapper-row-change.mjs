@@ -243,10 +243,9 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   holds("the handlers of both lists close it", everyRow(twoLists(forBoth(RECIPE), undefined, { "crt.DeleteRecordsRequest": forBoth(DELETE) })), CLOSED);
 
   // ---- two details over one object ----
-  const pair = (second) => { const body = classic("MbContractPage").body;
-    const key = /(\w+|"\w+"):\s*\{\s*"schemaName": "MbContractItemDetail"/.exec(body)[0];
-    return manifest({ pkg: "MbMigrationBench", body: body.replace(key, `ReturnedItems: { "schemaName": "${second}", "entitySchemaName": "MbContractItem", "filter": { "detailColumn": "MbReturnedContract", "masterColumn": "Id" }, "subscriber": { "methodName": "mbRecalculateAmount" } }, ${key}`)
-      .replace(/diff:[^[]*\[/, '$& { operation: "insert", name: "ReturnedItems", parentName: "GeneralInfoTab", propertyName: "items", values: { itemType: 2 } },') }); };
+  const pair = (second) => manifest({ pkg: "MbMigrationBench", body: classic("MbContractPage").body
+    .replace('"MbContractItemDetail": {', `"ReturnedItems": { "schemaName": "${second}", "entitySchemaName": "MbContractItem", "filter": { "detailColumn": "MbReturnedContract", "masterColumn": "Id" }, "subscriber": { "methodName": "mbRecalculateAmount" } }, $&`)
+    .replace("diff: /**SCHEMA_DIFF*/[", '$& { operation: "insert", name: "ReturnedItems", parentName: "GeneralInfoTab", propertyName: "items", values: { itemType: 2 } },') });
   const RETURNED = "ReturnedItemsDS";
   const bothLists = (...handled) => ({ ...page(...handled), modelConfig: { dataSources: { ...model.dataSources, [RETURNED]: model.dataSources[SOURCE] } } });
   const bothSources = (code) => `${code} ${code.replaceAll(SOURCE, RETURNED)}`;
