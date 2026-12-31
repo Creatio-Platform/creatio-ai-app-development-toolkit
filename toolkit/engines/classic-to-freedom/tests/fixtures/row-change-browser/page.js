@@ -390,14 +390,14 @@ define("UsrRowChange_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common", "UsrR
 				}
 			},
 			// Way 1 for rows deleted with the toolbar of the list, for which no event is sent. A delete of one row
-			// sends the event too, before or after this request: `isNewDelete` lets the first of them calculate.
+			// sends the event too, before or after this request: both calculate the same total.
 			{
 				request: "crt.DeleteRecordsRequest",
 				handler: async (request, next) => {
 					const deleted = await next?.handle(request);
 					const rows = request.recordIds?.length ? `${request.recordIds.length} ids` : "by filter";
 					(window.rowChangeLog ??= []).push(`delete request ${rows}, returned ${deleted}`);
-					if (deleted && request.dataSourceName === "ItemsDS" && totals.isNewDelete(request.recordIds)) {
+					if (deleted && request.dataSourceName === "ItemsDS") {
 						await totals.recalculate(request);
 					}
 					return deleted;

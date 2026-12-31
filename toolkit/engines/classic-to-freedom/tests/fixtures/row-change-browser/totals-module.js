@@ -8,26 +8,13 @@ define("UsrRowChangeTotals", ["@creatio-devkit/common"], function(sdk) {
     };
     const byFilter = (value) => [{ type: sdk.ModelParameterType.Filter, value }];
 
-    const deletedRows = new Set();
-
-    // One deleted row sends the event and the delete request, in either order: true for the first of the two.
-    // The toolbar deletes by filter and names no rows: always true.
-    function isNewDelete(ids) {
-        const isNew = !ids?.length || ids.some((id) => !deletedRows.has(id));
-        ids?.forEach((id) => deletedRows.add(id));
-        return isNew;
-    }
-
-    // False for an added row of another order: its event comes too. False for a delete that is already calculated.
+    // False for an added row of another order: its event comes too.
     async function changesTotal(request) {
         const { type, payload } = request.modelEvent;
-        const ids = (payload?.primaryAttributesValues || []).flat().map((key) => key.value);
-        if (type === "delete") {
-            return isNewDelete(ids);
-        }
         if (type !== "create") {
             return true;
         }
+        const ids = (payload?.primaryAttributesValues || []).flat().map((key) => key.value);
         const filter = linesOf(await request.$context.Id);
         filter.addSchemaColumnInFilterWithParameters(sdk.ComparisonType.Equal, "Id", ids);
         const lines = await sdk.Model.create(LINE);
@@ -54,5 +41,5 @@ define("UsrRowChangeTotals", ["@creatio-devkit/common"], function(sdk) {
         await request.$context.set("PDS_UsrAmount", total, { silent: true });
     }
 
-    return { changesTotal, isNewDelete, hasEditedRows, recalculate };
+    return { changesTotal, hasEditedRows, recalculate };
 });

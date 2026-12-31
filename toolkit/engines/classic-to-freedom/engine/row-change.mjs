@@ -166,7 +166,7 @@ class HookReader {
     });
     const ways = [...this.breaks, open, tests.includes(null) ? null : unnamed];
     this.breaks = outerBreaks;
-    return ways.reduce(joined, null);
+    return ways.reduce((after, way) => joined(after, way), null);
   }
   declarations({ declarations }, scope) {
     for (const { id, init } of declarations) {

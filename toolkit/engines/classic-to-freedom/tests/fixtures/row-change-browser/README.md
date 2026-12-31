@@ -23,12 +23,14 @@ with the same steps inside the page's handlers. The totals start equal to `befor
 | saved on its own page | 3 | `update` | right | wrong | right |
 | saved on its mini page | 3 | `update` | right | wrong | right |
 | added | 7 | `create` | right | wrong | right |
-| deleted by a button of the page | 4 | `delete` | right | wrong | right |
-| deleted with the row's menu | 5 | `delete` | right | wrong | right |
+| deleted by a button of the page | 6 | `delete` | right | wrong | right |
+| deleted with the row's menu | 8 | `delete` | right | wrong | right |
 | deleted with the list's toolbar | 3 | none | right | wrong | right |
-| several rows deleted with the toolbar | 2 | none | right | wrong | right |
+| several rows deleted with the toolbar | 3 | none | right | wrong | right |
 | all rows deleted with the toolbar | 1 | none | right | wrong | right |
 | deleted with the toolbar, without a `crt.DeleteRecordsRequest` handler | 1 | none | wrong | wrong | right |
+| deleted by a button of the page after the server refused it once | 1 | `delete` | right | wrong | right |
+| the same with a page that remembers the deleted rows | 1 | `delete` | wrong | wrong | right |
 | edited in the list, saved with Save all | 3 | none | right | wrong | wrong |
 | edited in the list, saved with the page | 3 | none | right | wrong | wrong |
 | a row added to another parent | 3 | `create` | unchanged | unchanged | unchanged |
@@ -42,13 +44,16 @@ with the same steps inside the page's handlers. The totals start equal to `befor
 - The event also comes for the page's own record when the total is written, so the handler answers the list's data source
   only.
 - A delete with the row's menu or with a button of the page sends the event and runs `crt.DeleteRecordsRequest`, in either
-  order (`log`). `isNewDelete` lets the first of the two calculate the total. A rule that expects the event first calculates
-  twice when the request comes first: the trial marked `eventFirstOnly`.
+  order (`log`). Each of the two calculates the total, so it is calculated twice with the same result. The trials marked
+  `remembersDeletes` and `eventFirstOnly` ran with a module that kept the ids of deleted rows to calculate once.
+- Such a module loses a delete. The server refused to delete a row another record referred to, and
+  `crt.DeleteRecordsRequest` still returned `true`, so the page remembered the row. After the reference was gone the same
+  row was deleted, and the page skipped the calculation: the `DeleteAfterRefusal` trial marked `remembersDeletes`.
 - The list's toolbar deletes by filter: its request has no `recordIds`, also for one row.
 - Saving only the parent, and answering No to the question of a delete, recalculated nothing.
 
-Not tried: sorting the list, a delete where the platform refuses some of the rows, and rows changed by the
-server or by another user.
+Not tried: sorting the list, a delete of several rows where the platform refuses some of them, a delete of more rows
+than the system setting `DefaultNumberItemsReturned`, and rows changed by the server or by another user.
 
 `trial.js` repeats the test in a browser: it prints `FAIL` for a way whose total was wrong. It needs a running Creatio with
 the two objects, two parent records with items, the module and the three pages, so CI does not run it. The trials were made with its

@@ -204,9 +204,8 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   await writes("a delete with the list's toolbar recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS" }, "UsrAmount");
   await writes("a delete whose rows no event reported recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["silent"] }, "UsrAmount");
   await writes("the event of a deleted row recalculates", rowEvent("delete", "gone"), "UsrAmount");
-  await writes("the delete request of a row its event reported does not recalculate again", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["gone"] }, "");
-  await writes("a delete with one row more than the events reported recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["gone", "other"] }, "UsrAmount");
-  await writes("the event that comes after the delete request of its row does not recalculate again", rowEvent("delete", "silent"), "");
+  await writes("a second delete of a row the server refused to delete recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["silent"] }, "UsrAmount");
+  await writes("the event of a row its delete request reported recalculates", rowEvent("delete", "silent"), "UsrAmount");
   await writes("a save of the rows edited in the list recalculates", { type: "crt.SaveRecordsRequest", itemsAttributeName: "Items" }, "UsrAmount");
   const savePage = (title, unsaved, expected) => writes(title, { type: "crt.SaveRecordRequest" }, expected, { Items: [{ HasUnsavedData: Promise.resolve(unsaved) }] });
   await savePage("a page save with a row edited in the list recalculates", true, "UsrAmount");
@@ -214,12 +213,15 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   const { trials } = JSON.parse(fs.readFileSync(path.join(tried, "trials.json"), "utf8"));
   const changed = trials.filter((t) => t.before !== t.after);
   check("row change: the recorded trials show the event with its three requests right, and the reload of the list wrong, for every change",
-    () => changed.length > 0 && changed.every((t) => (t.event === t.after) === !t.withoutDeleteHandler && t.reload !== t.after));
+    () => changed.length > 0 && changed.every((t) => (t.event === t.after) === !(t.withoutDeleteHandler || (t.remembersDeletes && t.case === "DeleteAfterRefusal")) && t.reload !== t.after));
   check("row change: the recorded trials show the comparison with the remembered list wrong for the rows edited in the list, and only there",
     () => changed.every((t) => (t.compare === t.after) === !t.case.startsWith("InList")));
 
-  check("row change: the recorded trials of the module calculate once for every change",
-    () => trials.some((t) => t.module) && trials.filter((t) => t.module && !t.eventFirstOnly).every((t) => t.log.filter((l) => l === "recalculated UsrAmount").length === Number(t.before !== t.after)));
+  const calculations = (t) => t.log.filter((l) => l === "recalculated UsrAmount").length;
+  const expectedCalculations = (t) => (t.before === t.after ? 0 : t.log.filter((l) => l === "event ItemsDS delete").length + 1);
+  const ofModule = trials.filter((t) => t.module && !t.eventFirstOnly && !t.remembersDeletes);
+  check("row change: the recorded trials of the module calculate for each signal of a change, and not for another parent's row",
+    () => ofModule.length > 0 && ofModule.every((t) => calculations(t) === expectedCalculations(t)), () => ofModule.filter((t) => calculations(t) !== expectedCalculations(t)));
 
   // ---- a page that reacts to every detail ----
   const NOTES = "DeliveryNotesDS";
