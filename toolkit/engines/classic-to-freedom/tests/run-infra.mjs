@@ -1414,6 +1414,23 @@ console.log("\n===== run diagnostics (offline, injected runner) =====");
     const silent = diag.defaultRun(nodeName, ["-e", "setTimeout(() => {}, 10000)"], 300);
     check("diagnostics: defaultRun maps a timed-out child to `no answer in N s`",
       () => silent.ok === false && silent.error === "no answer in 0.3 s", () => silent);
+    // A tool that is a batch file, in a folder whose name holds the characters cmd.exe reads as its own.
+    if (process.platform === "win32") {
+      const cmdDir = bin("batch & co");
+      writeFileSync(path.join(cmdDir, "batchtool.cmd"), `@echo off\r\n"${process.execPath}" %*\r\n`);
+      process.env.PATH = [cmdDir, process.env.PATH].join(path.delimiter);
+      const viaBatch = diag.defaultRun("batchtool", ["-p", "process.argv[1]", "My stand & co"]);
+      check("diagnostics: defaultRun starts a tool that is a batch file and hands its arguments on unchanged",
+        () => viaBatch.ok === true && viaBatch.out.trim() === "My stand & co", () => viaBatch);
+      const failing = diag.defaultRun("batchtool", ["-e", "process.exit(3)"]);
+      check("diagnostics: defaultRun reads the exit code of the tool a batch file runs", () => failing.ok === false && failing.status === 3, () => failing);
+      const startedAt = Date.now();
+      const silentBatch = diag.defaultRun("batchtool", ["-e", "setTimeout(() => {}, 15000)"], 1000);
+      check("diagnostics: defaultRun stops waiting for a batch file at the timeout",
+        () => silentBatch.ok === false && silentBatch.error === "no answer in 1 s" && Date.now() - startedAt < 10000, () => ({ ...silentBatch, waited: Date.now() - startedAt }));
+    } else {
+      console.log("  – skipped off Windows: a tool that is a batch file");
+    }
   } finally {
     process.env.PATH = savedPath;
   }

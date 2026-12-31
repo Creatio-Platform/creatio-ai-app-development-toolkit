@@ -12,9 +12,8 @@
 // of the session, and those do not belong in a log that is pasted into tickets.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { findOnPath, firstErrorLine } from "../../_page-quality/engine/processes.mjs";
+import { findOnPath, firstErrorLine, runTool } from "../../_page-quality/engine/processes.mjs";
 
 export { findOnPath, firstErrorLine } from "../../_page-quality/engine/processes.mjs";
 
@@ -30,8 +29,7 @@ const unknown = (reason) => `unknown (${reason})`;
 export function defaultRun(cmd, args, timeout = 10000) {
   const exe = findOnPath(cmd);
   if (!exe) return { ok: false, error: `${cmd} not found on PATH` };
-  // A `.cmd` shim cannot be spawned without a shell on Windows; clio and git install as `.exe`, so none is used.
-  const r = spawnSync(exe, args, { encoding: "utf8", timeout, windowsHide: true });
+  const r = runTool(exe, args, { encoding: "utf8", timeout, windowsHide: true });
   if (r.error) return { ok: false, error: r.error.code === "ETIMEDOUT" ? `no answer in ${timeout / 1000} s` : r.error.message };
   return { ok: r.status === 0, out: `${r.stdout || ""}${r.stderr || ""}`, status: r.status };
 }

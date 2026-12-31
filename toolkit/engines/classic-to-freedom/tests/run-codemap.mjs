@@ -238,6 +238,31 @@ function runWithFakeClio(findings, ...args) {
 }
 const headOf = (out) => out.split("## Handlers")[0];
 
+// On Windows the first clio on PATH may be a batch file that hands its arguments on. The folder it lies in and the
+// temporary folder the page is written to hold the characters cmd.exe reads as its own.
+if (process.platform === "win32") {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "codemap-batch-clio-"));
+  const folder = (name) => { const d = path.join(base, name); fs.mkdirSync(d); return d; };
+  const cmdDir = folder("clio & co (1)");
+  const temp = folder("temp & 100% ^!");
+  fs.writeFileSync(path.join(cmdDir, "answer.mjs"), "import fs from 'node:fs';\nconst a = process.argv; const page = a[a.indexOf('--page') + 1];\n"
+    + "if (a[2] !== 'lint-page' || !fs.existsSync(page)) { console.error('not called as lint-page over a page file: ' + JSON.stringify(a.slice(2))); process.exit(3); }\n"
+    + "process.stdout.write(JSON.stringify({ findings: [{ file: page, rule: 'syntax-error', line: 7, column: 1, message: 'Read by the batch file' }], skipped: [] }));\n");
+  fs.writeFileSync(path.join(cmdDir, "clio.cmd"), `@echo off\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\n"${process.execPath}" "%~dp0answer.mjs" %*\r\n`);
+  try {
+    const response = write(path.join("UsrBatch_FormPage", "response.json"), JSON.stringify({ page: { schemaName: "UsrBatch_FormPage" }, bundle: { handlers: CLEAN, viewConfig: VIEW_SENDS_OPEN_HISTORY } }));
+    write(path.join("UsrBatch_FormPage", "body.js"), "define(\"UsrBatch_FormPage\", [], function() { return {}; });");
+    const withCmd = `${cmdDir}${path.delimiter}${noClio}`;
+    const r = spawnSync(process.execPath, [CLI, response], { encoding: "utf8", env: { ...process.env, PATH: withCmd, Path: withCmd, TEMP: temp, TMP: temp } });
+    check("a clio that is a batch file is started and its report is read",
+      () => r.status === 2 && /line 7: Read by the batch file/.test(r.stdout), () => ({ status: r.status, out: headOf(r.stdout), err: r.stderr }));
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+} else {
+  console.log("  – skipped off Windows: a clio that is a batch file");
+}
+
 // A clio that cannot parse the body exits 0 and reports `syntax-error`.
 {
   write(path.join("UsrBadBody_FormPage", "body.js"), "define(\"UsrBadBody_FormPage\", [], function() {\n  retur { ;\n});");
