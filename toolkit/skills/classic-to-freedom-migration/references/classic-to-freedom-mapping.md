@@ -723,15 +723,16 @@ row, plus the requests of the changes the platform sends no event for. The plan 
 react to the list's reload and do NOT compare the list with a remembered one: both lose changes.
 
 **The live check.** Use a row you add for it: add the row, then change that row, then delete that row, and leave the rows
-that were there alone. Before each change open the record again, so the change is the first action. Compare the value on
-the page and in the database with the rows, and write both to `recorded.json` under the key the row names:
+that were there alone. Before each change open the record again, so the change is the first action. Compute the value
+from the rows (`expected`), compare the page and the database with it, and write all of them to `recorded.json` under the
+key `rowChange:<page key>:<detail schema>` (`any` in place of the schema when the page reacts to every detail):
 
 ```json
 { "attribute": "PDS_UsrAmount",
-  "add": { "before": 100, "page": 110, "database": 110 },
-  "change": { "before": 110, "page": 120, "database": 120 },
-  "editInList": { "before": 120, "page": 125, "database": 125 },
-  "delete": { "before": 125, "page": 100, "database": 100 } }
+  "add": { "before": 100, "expected": 110, "page": 110, "database": 110 },
+  "change": { "before": 110, "expected": 120, "page": 120, "database": 120 },
+  "editInList": { "before": 120, "expected": 125, "page": 125, "database": 125 },
+  "delete": { "before": 125, "expected": 100, "page": 100, "database": 100 } }
 ```
 
 Delete with the list's toolbar. `editInList` is owed only by a list edited in place.

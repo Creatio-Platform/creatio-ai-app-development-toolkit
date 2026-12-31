@@ -1082,6 +1082,9 @@ const IDENTITY_BY_VK = new Map(Object.entries({
     + " default page (and as its add page, when it has a separate one) — the gate reads the add-on off the stand"
     + " and matches the entry by schema UId (by schema name when either side has no UId), so a binding to any"
     + " other page is ❌ MISSING",
+  rowchangecheck: "write what you saw to `recorded.json` under `rowChange:<page key>:<detail>` (`any` when the page"
+    + " reacts to every detail): `attribute`, and for `add`, `change`, `delete` and, for a list edited in place,"
+    + " `editInList` the values `before`, `expected` (computed from the rows), `page` and `database`",
 }));
 
 function closedByOf(row) {

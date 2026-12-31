@@ -52,7 +52,10 @@ with the same steps inside the page's handlers. The totals start equal to `befor
 - The list's toolbar deletes by filter: its request has no `recordIds`, also for one row.
 - Saving only the parent, and answering No to the question of a delete, recalculated nothing.
 
-Not tried: sorting the list, a delete of several rows where the platform refuses some of them, a delete of more rows
+- When a save of rows edited in the list fails for one of them, the platform answers `false` and the others are saved. So
+  `page.js` calculates for any answer of the two saves. The recorded trials ran with handlers that asked for a true one.
+
+Not tried: a save where one of the edited rows fails, sorting the list, a delete of several rows where the platform refuses some of them, a delete of more rows
 than the system setting `DefaultNumberItemsReturned`, and rows changed by the server or by another user.
 
 `trial.js` repeats the test in a browser: it prints `FAIL` for a way whose total was wrong. It needs a running Creatio with

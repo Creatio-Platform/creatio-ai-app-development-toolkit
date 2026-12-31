@@ -7,8 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { rowChangesOf } from "../engine/row-change.mjs";
-import { readPlan } from "../engine/reads.mjs";
+import { detailsShown, rowChangesOf } from "../engine/row-change.mjs";
+import { readPlan, renderReadPlan } from "../engine/reads.mjs";
 import { handlerEntriesByRequest } from "../../_page-quality/engine/bundle.mjs";
 
 const TRIED_PAGE = "UsrRowChange_FormPage", TRIED_MODULE = "UsrRowChangeTotals";
@@ -28,9 +28,10 @@ async function definedBy(source) {
 // request sent with that scope reaches them. The answer is a function: a request → the totals the page wrote.
 async function triedPageRunner(source, moduleSource, rowsOfRecord) {
   const written = [];
+  let answer = true;
   const process = async (request) => {
     const chain = handlers.filter((h) => h.request === request.type && request.scopes?.includes(TRIED_PAGE));
-    const from = (i) => (chain[i] ? { handle: (r) => chain[i].handler(r, from(i + 1)) } : { handle: async () => true });
+    const from = (i) => (chain[i] ? { handle: (r) => chain[i].handler(r, from(i + 1)) } : { handle: async () => answer });
     return from(0).handle(request);
   };
   class FilterGroup {
@@ -46,8 +47,9 @@ async function triedPageRunner(source, moduleSource, rowsOfRecord) {
     Model: { create: async () => ({ load, update: async (values) => { written.push(...Object.keys(values)); } }) } };
   const [page, totals] = await Promise.all([source, moduleSource].map(definedBy));
   const { handlers } = page(sdk, totals(sdk));
-  return async (request, context = {}) => {
+  return async (request, context = {}, platformAnswer = true) => {
     written.length = 0;
+    answer = platformAnswer;
     await process({ scopes: [TRIED_PAGE], ...request, $context: { Id: "parent", set: async () => {}, ...context } });
     return written.join(" ");
   };
@@ -94,6 +96,9 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   reads("the name taken off a variable", reacts('const { schemaName } = detail; if (schemaName === "ItemsDetail") { this.recalc(); }'), "ItemsDetail:recalc");
   reads("another property of the detail says nothing about which one it is", reacts('if (detail.captionName === "ItemsDetail") { this.recalc(); }'), "ItemsDetail*:recalc NotesDetail*:recalc");
   reads("a call through a variable that holds the page", found(layer("onDetailChanged: function(detail) { var self = this; self.callParent(arguments); self.recalc(); }")), "ItemsDetail*:recalc NotesDetail*:recalc");
+  reads("a call a condition makes", reacts('if (!this.recalculate(detail)) { return; } this.isReady() && this.canSave();'), "ItemsDetail*:recalculate+canSave NotesDetail*:recalculate+canSave");
+  reads("a condition that only asks the page", reacts('if (this.isNew() || this.getIsFeatureEnabled("X") || this.hasRows() || this.canEdit()) { return; }'), "");
+  reads("the condition beside an `&&` call", reacts('this.updateTotals(detail) && this.log("x");'), "ItemsDetail*:updateTotals NotesDetail*:updateTotals");
   reads("a page that reacts to every detail", reacts("this.recalc();"), "ItemsDetail*:recalc NotesDetail*:recalc");
   reads("a reaction to one detail beside one to every detail", reacts('this.count(); if (detail.schemaName === "ItemsDetail") { this.recalc(); }'), "ItemsDetail:count+recalc NotesDetail*:count");
   reads("an override that only calls the parent is no reaction", reacts(""), "");
@@ -189,8 +194,10 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
     grid("Items", true));
   holds("the handlers that kept the total right on a stand close it", row(HANDLER, triedPage("crt.HandleModelEventRequest", ...Object.keys(EDITS)), triedModules), CLOSED);
   holds("the handlers that lost changes on a stand leave it open", row(HANDLER, triedPage("crt.LoadDataRequest", "crt.HandleViewModelAttributeChangeRequest"), triedModules), OPEN, "crt.HandleModelEventRequest");
+  holds("a handler that names the list only in a comment stays open", row(HANDLER, page(`/* modelName === "${SOURCE}" */ // modelName ${SOURCE}\n ${RECALCULATE}`), { modules }), OPEN, "`modelName`");
+  holds("a string that holds `//` hides nothing after it", row(HANDLER, page(`const url = "http://x"; ${RECIPE}`), { modules }), CLOSED);
   const written = await triedPageRunner(triedSource, triedModule, [{ Id: "own", UsrTotal: 30 }]);
-  const writes = async (title, request, expected, context) => reads(`the tried page: ${title}`, await written(request, context), expected);
+  const writes = async (title, request, expected, context, answer) => reads(`the tried page: ${title}`, await written(request, context, answer), expected);
   const rowEvent = (type, id, modelName = "ItemsDS") => ({ type: "crt.HandleModelEventRequest", modelName,
     modelEvent: { type, modelId: "not the row's Id", payload: { primaryAttributesValues: [[{ name: "Id", value: id }]] } } });
   const listRead = (loadType, more) => ({ type: "crt.LoadDataRequest", dataSourceName: "ItemsDS", config: { loadType }, ...more });
@@ -204,11 +211,14 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   await writes("a delete with the list's toolbar recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS" }, "UsrAmount");
   await writes("a delete whose rows no event reported recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["silent"] }, "UsrAmount");
   await writes("the event of a deleted row recalculates", rowEvent("delete", "gone"), "UsrAmount");
-  await writes("a second delete of a row the server refused to delete recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["silent"] }, "UsrAmount");
+  await writes("a delete the user cancelled does not recalculate", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["silent"] }, "", {}, false);
+  await writes("Save all that saved some of the rows and answers false recalculates", { type: "crt.SaveRecordsRequest", itemsAttributeName: "Items" }, "UsrAmount", {}, false);
+  await writes("a second delete of the same row recalculates: the first may have been refused", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["silent"] }, "UsrAmount");
   await writes("the event of a row its delete request reported recalculates", rowEvent("delete", "silent"), "UsrAmount");
   await writes("a save of the rows edited in the list recalculates", { type: "crt.SaveRecordsRequest", itemsAttributeName: "Items" }, "UsrAmount");
-  const savePage = (title, unsaved, expected) => writes(title, { type: "crt.SaveRecordRequest" }, expected, { Items: [{ HasUnsavedData: Promise.resolve(unsaved) }] });
+  const savePage = (title, unsaved, expected, answer) => writes(title, { type: "crt.SaveRecordRequest" }, expected, { Items: [{ HasUnsavedData: Promise.resolve(unsaved) }] }, answer);
   await savePage("a page save with a row edited in the list recalculates", true, "UsrAmount");
+  await savePage("a page save that saved some of the edited rows and answers false recalculates", true, "UsrAmount", false);
   await savePage("a page save without one does not", false, "");
   const { trials } = JSON.parse(fs.readFileSync(path.join(tried, "trials.json"), "utf8"));
   const changed = trials.filter((t) => t.before !== t.after);
@@ -232,6 +242,35 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   holds("the same with the event of both and the delete of one", everyRow(twoLists(forBoth(RECIPE), undefined, { "crt.DeleteRecordsRequest": forPayments(DELETE) })), OPEN, "`crt.DeleteRecordsRequest` names `DeliveryNotesDS`");
   holds("the handlers of both lists close it", everyRow(twoLists(forBoth(RECIPE), undefined, { "crt.DeleteRecordsRequest": forBoth(DELETE) })), CLOSED);
 
+  // ---- two details over one object ----
+  const pair = (second) => { const body = classic("MbContractPage").body;
+    const key = /(\w+|"\w+"):\s*\{\s*"schemaName": "MbContractItemDetail"/.exec(body)[0];
+    return manifest({ pkg: "MbMigrationBench", body: body.replace(key, `ReturnedItems: { "schemaName": "${second}", "entitySchemaName": "MbContractItem", "filter": { "detailColumn": "MbReturnedContract", "masterColumn": "Id" }, "subscriber": { "methodName": "mbRecalculateAmount" } }, ${key}`)
+      .replace(/diff:[^[]*\[/, '$& { operation: "insert", name: "ReturnedItems", parentName: "GeneralInfoTab", propertyName: "items", values: { itemType: 2 } },') }); };
+  const RETURNED = "ReturnedItemsDS";
+  const bothLists = (...handled) => ({ ...page(...handled), modelConfig: { dataSources: { ...model.dataSources, [RETURNED]: model.dataSources[SOURCE] } } });
+  const bothSources = (code) => `${code} ${code.replaceAll(SOURCE, RETURNED)}`;
+  const itemRows = (second, built) => { const run = pair(second); return linesWith(renderVerify(runMigration(run), checklistOpts(run), { pages: { main: built }, modules }).markdown, "[row change] the page reacts").filter((l) => l.includes("MbContractItemDetail") || l.includes("MbReturnedItemDetail")).map((l) => l.replaceAll("\u02CB", "`")); };
+  const oneHandled = itemRows("MbReturnedItemDetail", bothLists(RECIPE));
+  check("row change: two details over one object stay open while one of their lists has no handler",
+    () => oneHandled.length === 2 && oneHandled.every((l) => l.includes(OPEN) && l.includes(RETURNED)), () => oneHandled);
+  const bothHandled = itemRows("MbReturnedItemDetail", bothLists(bothSources(RECIPE), undefined, { "crt.DeleteRecordsRequest": bothSources(DELETE) }));
+  check("row change: the handlers of both lists close them", () => bothHandled.length === 2 && bothHandled.every((l) => l.includes(CLOSED)), () => bothHandled);
+  const sameSchema = itemRows("MbContractItemDetail", bothLists(RECIPE));
+  check("row change: one Classic detail shown twice owes one row for both lists",
+    () => sameSchema.length === 1 && sameSchema[0].includes(OPEN) && sameSchema[0].includes(RETURNED), () => sameSchema);
+
+  // ---- standard features and details nobody placed ----
+  const feature = (placed) => ({ entity: "Doc", schemas: [{ pkg: "P", body: `define("DocPage", [], function() { return { entitySchemaName: "Doc", details: { Tasks: { schemaName: "ActivityDetailV2", entitySchemaName: "Activity", filter: { detailColumn: "Doc", masterColumn: "Id" }, subscriber: { methodName: "recalc" } } },
+    methods: { recalc: function() {} }, diff: [{ operation: "insert", name: "T", parentName: "Tabs", values: { itemType: 15, isTab: true } }${placed ? ', { operation: "insert", name: "Tasks", parentName: "T", propertyName: "items", values: { itemType: 2 } }' : ""}] }; });` }] });
+  const reactionsIn = (run) => linesWith(run.plan, "calls `recalc`").length;
+  check("row change: the `subscriber` of a detail that became a standard feature is found by its key",
+    () => reactionsIn(runMigration(feature(true), { baseDir: FIX })) === 1);
+  check("row change: a detail that awaits its placement is not built and owes nothing",
+    () => reactionsIn(runMigration(feature(false), { baseDir: FIX })) === 0);
+  reads("the details shown", JSON.stringify(detailsShown({ details: [{ element: "A", detailSchema: "ADetail", entity: "A" }, { element: "B", unplaced: true }], standardFeatures: [{ detailKey: "F", classicDetail: "FDetail", entity: "F" }] })
+    .map((d) => [d.element, d.detailSchema])), '[["A","ADetail"],["F","FDetail"]]');
+
   // ---- a page opened from a detail, and the key the builder records ----
   const child = { entity: "ChildA", schemas: [{ pkg: "C", body: `define("ChildAPage", [], function() { return { entitySchemaName: "ChildA", details: { Lines: { schemaName: "LinesDetail", entitySchemaName: "Line", filter: { detailColumn: "M", masterColumn: "Id" } } },
     methods: { onDetailChanged: function() { this.callParent(arguments); this.recalc(); } }, diff: [{ operation: "insert", name: "Lines", parentName: "Tabs", propertyName: "items", values: { itemType: 2 } }] }; });` }], detailSchemas: { Lines: { entity: "Line" } } };
@@ -245,19 +284,24 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   const names = (list) => JSON.stringify(list).includes(CHECK_KEY);
   check("row change: the read plan leaves the live check to the builder", () => names(plan.builderRecorded) && !names(plan.reads), () => plan.builderRecorded);
 
+  check("row change: the read plan does not call the live check an outcome of the converter",
+    () => { const line = linesWith(renderReadPlan(plan), CHECK_KEY).join(" "); return line.includes("build agent") && !line.includes("converter"); }, () => linesWith(renderReadPlan(plan), CHECK_KEY));
+
   // ---- the live check ----
-  const GOOD = { attribute: "PDS_MbAmount", change: { before: 100, page: 110, database: 110 }, add: { before: 110, page: 120, database: 120 }, delete: { before: 120, page: 110, database: 110 } };
+  const GOOD = { attribute: "PDS_MbAmount", change: { before: 100, expected: 110, page: 110, database: 110 }, add: { before: 110, expected: 120, page: 120, database: 120 }, delete: { before: 120, expected: 110, page: 110, database: 110 } };
   const live = (record) => row(LIVE, page(RECIPE), { modules, reachability: { [CHECK_KEY]: record } });
   holds("a check nobody made stays open and names its key", live(null), OPEN, CHECK_KEY, "recorded.json");
   holds("a check of all three actions closes it", live(GOOD), CLOSED, "`PDS_MbAmount`");
   const liveInList = (record) => row(LIVE, withLists(page(RECIPE, undefined, EDITS), grid(LIST, true)), { modules, reachability: { [CHECK_KEY]: record } });
   holds("a list edited in place needs the edit in the list too", liveInList(GOOD), OPEN, "editInList");
   holds("the edit in the list cannot be ruled out: the page offers it", liveInList({ ...GOOD, editInList: { notApplicable: "rows are edited on their page" } }), OPEN, "editInList");
-  holds("the edit in the list closes it", liveInList({ ...GOOD, editInList: { before: 110, page: 125, database: 125 } }), CLOSED);
+  holds("the edit in the list closes it", liveInList({ ...GOOD, editInList: { before: 110, expected: 125, page: 125, database: 125 } }), CLOSED);
   holds("a missing action stays open and is named", live({ ...GOOD, delete: undefined }), OPEN, "delete");
-  holds("a missing value stays open", live({ ...GOOD, add: { before: 110, page: 120 } }), OPEN, "add");
-  holds("a page that differs from the database fails", live({ ...GOOD, change: { before: 100, page: 100, database: 110 } }), FAILED, "change");
-  holds("a value that did not change anywhere fails", live({ ...GOOD, add: { before: 110, page: 110, database: 110 } }), FAILED, "add");
+  holds("a missing value stays open", live({ ...GOOD, add: { before: 110, expected: 120, page: 120 } }), OPEN, "add");
+  holds("a page that differs from the database fails", live({ ...GOOD, change: { before: 100, expected: 110, page: 100, database: 110 } }), FAILED, "change");
+  holds("a value that did not change anywhere fails", live({ ...GOOD, add: { before: 110, expected: 110, page: 110, database: 110 } }), FAILED, "add");
+  holds("a wrong total that the page and the database agree on fails", live({ ...GOOD, add: { before: 110, expected: 120, page: 999, database: 999 } }), FAILED, "add", "999");
+  holds("a check without the expected value stays open", live({ ...GOOD, add: { before: 110, page: 120, database: 120 } }), OPEN, "add");
   holds("an action the Classic list does not offer is recorded with its reason", live({ ...GOOD, delete: { notApplicable: "the Classic list has no delete" } }), CLOSED);
   holds("all three actions ruled out is no check", live({ attribute: "PDS_MbAmount", change: { notApplicable: "a" }, add: { notApplicable: "b" }, delete: { notApplicable: "c" } }), OPEN);
   holds("an unnamed value stays open", live({ ...GOOD, attribute: "" }), OPEN, "attribute");

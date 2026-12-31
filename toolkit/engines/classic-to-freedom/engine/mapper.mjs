@@ -1849,7 +1849,7 @@ function mapDetails(ctx, containers, profileRegion) {
       settings.needsDecision.forEach((x) => needsDecision.push(x));
       settings.carriedMethods.forEach((m) => { carriedMethods.add(m); accountedFor.add(m); });
     }
-    standardFeatures.push({ feature: feat.feature, freedom: feat.freedom, classicDetail: d.schemaName, entity: dentity, tab, templateProvided: !!feat.templateProvided, inferredFromEntity: featByEntity, uiShape: feat.uiShape || "list", note: feat.note || null,
+    standardFeatures.push({ feature: feat.feature, freedom: feat.freedom, classicDetail: d.schemaName, detailKey: d.key || null, entity: dentity, tab, templateProvided: !!feat.templateProvided, inferredFromEntity: featByEntity, uiShape: feat.uiShape || "list", note: feat.note || null,
       caption: listTitle?.text ?? null, captionKey: listTitle?.key ?? null, captionSource: listTitle?.source ?? null,
       ...(settings ? { element: d.key, connections: settings.connections } : {}),
       ...(awaitsPlacement(d) ? { unplaced: true } : {}) });

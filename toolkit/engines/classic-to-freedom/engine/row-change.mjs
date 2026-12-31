@@ -70,6 +70,8 @@ class HookReader {
   keyVars = new Map();
   // Where the `break`s of the open `switch` leave it.
   breaks = [];
+  // Whether the calls being read are part of a condition.
+  asking = false;
   constructor(fn, details) {
     this.details = details;
     this.body = fn.body;
@@ -145,7 +147,15 @@ class HookReader {
       default: this.expression(node, scope); return scope;
     }
   }
+  // The calls a condition makes; one that only asks the page something is no reaction.
+  tested(test, scope) {
+    const outer = this.asking;
+    this.asking = true;
+    this.expression(test, scope);
+    this.asking = outer;
+  }
   branch({ test, consequent, alternate }, scope) {
+    this.tested(test, scope);
     const { yes, no } = this.condition(test);
     const outer = both(scope, no);
     return joined(this.statement(consequent, both(scope, yes)), alternate ? this.statement(alternate, outer) : outer);
@@ -155,6 +165,7 @@ class HookReader {
     return finalizer && !this.block(finalizer.body, scope) ? null : after;
   }
   cases({ discriminant, cases }, scope) {
+    this.tested(discriminant, scope);
     const key = this.keyOf(discriminant);
     const outerBreaks = this.breaks;
     this.breaks = [];
@@ -183,6 +194,7 @@ class HookReader {
     else if (node.type === "ConditionalExpression") this.branch(node, scope);
     else if (node.type === "LogicalExpression" && node.operator !== "??") {
       const { yes, no } = this.condition(node.left);
+      this.tested(node.left, scope);
       this.expression(node.right, both(scope, node.operator === "&&" ? yes : no));
     } else {
       if (node.type === "CallExpression") this.call(node, scope);
@@ -194,11 +206,12 @@ class HookReader {
     if (!path.length || !this.pageVars.has(base)) return;
     const name = path.join(".");
     if (name === "callParent") this.callsParent = true;
-    else if (!NO_REACTION.test(name)) this.calls.push({ name, scope });
+    else if (!NO_REACTION.test(name) && !(this.asking && QUESTION.test(name))) this.calls.push({ name, scope });
   }
 }
 // Calls that read or prepare something and change nothing on the page.
 const NO_REACTION = /^(?:get|getLookupValue|Ext\..+|Terrasoft\..+|log|is[A-Z]\w*)$/;
+const QUESTION = /^(?:get|has|can|should)[A-Z]\w*$/;
 
 // The hook's calls, the effective layer first, down to the one that does not call the layer below it.
 function hookCalls(bodies, details) {
@@ -243,18 +256,29 @@ export function rowChangesOf(layers, details) {
     return names.length ? [{ schema: detailSchema, entity: entity || null, any, calls: names }] : [];
   });
 }
-// The details of the change set, the ones that became a standard Freedom feature included.
+// The details of the change set, the ones that became a standard Freedom feature included. A detail that awaits its
+// placement is not built, so nothing on the page can react to it.
 export const detailsShown = (changeSet) => [...(changeSet?.details || []),
-  ...(changeSet?.standardFeatures || []).map((f) => ({ element: f.element ?? f.classicDetail, detailSchema: f.classicDetail, entity: f.entity }))];
+  ...(changeSet?.standardFeatures || []).map((f) => ({ element: f.detailKey, detailSchema: f.classicDetail, entity: f.entity, unplaced: f.unplaced }))]
+  .filter((d) => !d.unplaced);
 
 // ---- what the plan says and the page owes ----------------------------------------------------------------------------
 
 const codes = (names, esc) => names.map((n) => code(esc(n))).join(", ");
-// The page's reactions, those to every detail as one: `[{ schemas, entities, key, calls }]`.
+// The page's reactions, those to every detail as one: `[{ schemas, entities, key, calls }]`. `entities` names an object
+// once for each detail over it the page reacts to: each of them is a list of its own.
 function reactionsOf(changes) {
-  const named = changes.filter((c) => !c.any).map((c) => ({ key: c.schema, schemas: [c.schema], entities: [c.entity], calls: c.calls }));
-  const every = changes.filter((c) => c.any);
-  return every.length ? [...named, { key: "any", schemas: every.map((c) => c.schema), entities: every.map((c) => c.entity), calls: every[0].calls }] : named;
+  const byKey = new Map();
+  for (const { any, schema, entity, calls } of changes) {
+    const key = any ? "any" : schema;
+    const reaction = byKey.get(key) || { key, schemas: new Set(), own: new Set(), calls: new Set() };
+    reaction.schemas.add(schema);
+    reaction.own.add(entity);
+    calls.forEach((c) => reaction.calls.add(c));
+    byKey.set(key, reaction);
+  }
+  return [...byKey.values()].map(({ key, schemas, own, calls }) => ({ key, schemas: [...schemas], calls: [...calls],
+    entities: changes.map((c) => c.entity).filter((entity) => own.has(entity)) }));
 }
 const subjectOf = (r, esc) => (r.key === "any" ? `any of ${codes(r.schemas, esc)}` : code(esc(r.schemas[0])));
 
@@ -276,7 +300,7 @@ export function rowChangeRows(changes, pageKey, esc) {
         vk: { type: "rowchange", entities: r.entities } },
       { deliverableId: `row-change-check:${r.key}`, label: `[row change] live check: add a row of ${subjectOf(r, esc)}, change and delete that row, and read the recalculated value from the page and from the database`,
         vk: { type: "rowchangecheck", evidence, entities: r.entities, recordedBy: "builder",
-          what: `a row of ${subjectOf(r, esc)} added for this check, that row changed on its page, deleted with the list's toolbar and, when the list is edited in place, changed there: \`{ "attribute": "<the value checked>", "change" / "add" / "delete" / "${EDIT_IN_LIST}": { "before", "page", "database" } }\`` } },
+          what: `a row of ${subjectOf(r, esc)} added for this check, that row changed on its page, deleted with the list's toolbar and, when the list is edited in place, changed there: \`{ "attribute": "<the value checked>", "change" / "add" / "delete" / "${EDIT_IN_LIST}": { "before", "expected", "page", "database" } }\`` } },
     ];
   });
 }
@@ -284,6 +308,8 @@ export function rowChangeRows(changes, pageKey, esc) {
 // ---- the plan-vs-built rows ------------------------------------------------------------------------------------------
 
 const open = (text) => [VERIFY, text, "unverified"];
+const NOT_CODE = /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
+const withoutComments = (source) => source.replace(NOT_CODE, (_match, text) => text ?? " ");
 // What the handlers of a request run: their own code and that of every module function they reach.
 function handlerCode(bodies, ctx) {
   const sources = [...bodies];
@@ -291,13 +317,13 @@ function handlerCode(bodies, ctx) {
     sources.push(...(reached || []));
     return false;
   });
-  return { text: sources.join("\n"), missing };
+  return { text: withoutComments(sources.join("\n")), missing };
 }
 // The properties that name a data source in a request or in the page's config: such a key means no particular list.
 const PLATFORM_KEYS = new Set(["modelName", "dataSourceName", "itemsAttributeName", "dataSource", "name", "path", "type"]);
 // The names the filed modules give the string `value`: `const ITEMS = "ItemsDS"`, and a property that hands it on.
 function namesOfValue(value, ctx) {
-  const text = [...ctx.modules.values()].join("\n");
+  const text = withoutComments([...ctx.modules.values()].join("\n"));
   const literal = String.raw`["'\`]${reEsc(value)}["'\`]`;
   return [...text.matchAll(new RegExp(String.raw`(${IDENT})\s*[=:]\s*${literal}`, "g"))].map((m) => m[1]).filter((name) => !PLATFORM_KEYS.has(name));
 }
@@ -339,17 +365,18 @@ function resolveRowChangeVk(vk, ctx, { absentEntry, esc }) {
   const entries = ctx._handlerEntries;
   if (!entries) return open("the handler of a changed row not checked: the page entry carries no readable `handlers` — pass get-page's bundle whole");
   const sources = listSources(ctx, vk.entities);
-  const wanted = sources.length ? codes(sources, esc) : `a list over ${codes(vk.entities.filter(Boolean), esc) || "the detail's object"}`;
+  const wanted = sources.length ? codes(sources, esc) : `a list over ${codes([...new Set(vk.entities)].filter(Boolean), esc) || "the detail's object"}`;
   const bodies = entries.get(EVENT_REQUEST) || [];
   if (!bodies.length) return open(`no handler of ${code(EVENT_REQUEST)} for ${wanted} — a reload of the list does not tell a changed row, and a comparison with the remembered list misses a row edited in place; add the handler (${RECIPE})`);
   const { text, missing } = handlerCode(bodies, ctx);
   const unfiled = unfiledNote(missing, esc);
   if (!sources.length) return open(`the page's \`modelConfig\` carries no data source for ${wanted}, so the handler was not matched to it`);
   if (!saysWord(text, "modelName")) return open(`the handler of ${code(EVENT_REQUEST)} does not look at ${code("modelName")}: it also runs for the page's own record, and writing the total calls it again — answer ${wanted} only${unfiled}`);
-  // The lists of each object: one of them answered is enough, and an object without a list has nothing to answer.
-  const lists = [...new Set(vk.entities)].map((entity) => listSources(ctx, [entity])).filter((of) => of.length)
-    .map((of) => ({ of, answered: of.filter((s) => saysValue(text, s, ctx)) }));
-  const silent = lists.filter((l) => !l.answered.length).flatMap((l) => l.of);
+  // The lists of each object: as many of them have to be answered as details over it react, or all when the page has
+  // fewer. An object without a list has nothing to answer.
+  const lists = [...new Set(vk.entities)].map((entity) => ({ of: listSources(ctx, [entity]), details: vk.entities.filter((e) => e === entity).length }))
+    .filter((l) => l.of.length).map((l) => ({ ...l, answered: l.of.filter((s) => saysValue(text, s, ctx)) }));
+  const silent = lists.filter((l) => l.answered.length < Math.min(l.details, l.of.length)).flatMap((l) => l.of.filter((s) => !l.answered.includes(s)));
   if (silent.length) return open(`the handler of ${code(EVENT_REQUEST)} does not name ${codes(silent, esc)} (${RECIPE})${unfiled}`);
   const left = new Set(lists.flatMap(({ answered }) => changesWithoutEvent(ctx, answered)).map((change) => unanswered(change, entries, ctx, esc)).filter(Boolean));
   if (left.size) return open(`${[...left].join("; ")} (${RECIPE})`);
@@ -363,14 +390,15 @@ const same = (a, b) => String(a) === String(b);
 function actionProblem(action, record) {
   const r = plainObject(record?.[action]);
   if (isStr(r.notApplicable) && action !== EDIT_IN_LIST) return { ruledOut: true };
-  if (!["before", "page", "database"].every((k) => known(r[k]))) return { open: action };
+  if (!["before", "expected", "page", "database"].every((k) => known(r[k]))) return { open: action };
   if (!same(r.page, r.database)) return { failed: `${action}: the page shows ${r.page}, the database holds ${r.database}` };
+  if (!same(r.expected, r.database)) return { failed: `${action}: the rows give ${r.expected}, the page and the database hold ${r.database}` };
   return same(r.before, r.database) ? { failed: `${action}: the value stayed ${r.before}` } : {};
 }
 function resolveRowChangeCheckVk(vk, ctx, { esc }) {
   const record = plainObject(ctx.root?.reachability?.[vk.evidence]);
   const actions = listsEditedInPlace(ctx, listSources(ctx, vk.entities)).length ? [...ACTIONS, EDIT_IN_LIST] : ACTIONS;
-  const shape = `record it in ${code("recorded.json")} under ${code(esc(vk.evidence))}: the ${code("attribute")} checked, and for ${actions.map(code).join(", ")} the value ${code("before")}, then on the ${code("page")} and in the ${code("database")}, or ${code("notApplicable")} with the reason`;
+  const shape = `record it in ${code("recorded.json")} under ${code(esc(vk.evidence))}: the ${code("attribute")} checked, and for ${actions.map(code).join(", ")} the value ${code("before")}, the value ${code("expected")} from the rows, then the one on the ${code("page")} and in the ${code("database")}, or ${code("notApplicable")} with the reason`;
   const problems = actions.map((a) => actionProblem(a, record));
   const failed = problems.map((p) => p.failed).filter(Boolean);
   if (failed.length) return [MISSING, esc(failed.join("; ")), "missing"];

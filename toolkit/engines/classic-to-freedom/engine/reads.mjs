@@ -349,8 +349,8 @@ export function renderReadPlan(plan, dir) {
   if (plan.builderRecorded?.length) {
     L.push("", "**Not reads — the BUILD agent records these**", "",
       "| Key | What it records |", "| --- | --- |",
-      ...plan.builderRecorded.map((b) => `| \`${b.reachabilityKey}\` | ${b.what} — the outcome the build agent`
-        + " observed when it ran the converter; the stand does not answer it afterwards, so there is nothing to read back |"),
+      ...plan.builderRecorded.map((b) => `| \`${b.reachabilityKey}\` | ${b.what} — the build agent records what it`
+        + " observed; the stand does not answer it afterwards, so there is nothing to read back |"),
     "", `Their values go in \`${RECORDED_SKELETON_FILE}\` beside this folder, written for you with each key already`
       + " present and `null` — replace each `null` with what the build agent recorded. A key left `null` keeps its"
       + " row unconfirmed.");

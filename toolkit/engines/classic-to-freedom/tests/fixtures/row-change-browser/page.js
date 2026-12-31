@@ -403,12 +403,13 @@ define("UsrRowChange_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common", "UsrR
 					return deleted;
 				}
 			},
-			// Way 1 for a row edited in the list itself: the page saved it, so no event is sent.
+			// Way 1 for a row edited in the list itself: the page saved it, so no event is sent. The platform answers false when
+			// one of the rows was not saved, and the others are saved then: the total is calculated for any answer.
 			{
 				request: "crt.SaveRecordsRequest",
 				handler: async (request, next) => {
 					const saved = await next?.handle(request);
-					if (saved && request.itemsAttributeName === "Items") {
+					if (request.itemsAttributeName === "Items") {
 						await totals.recalculate(request);
 					}
 					return saved;
@@ -421,7 +422,7 @@ define("UsrRowChange_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common", "UsrR
 				handler: async (request, next) => {
 					const edited = await totals.hasEditedRows(request);
 					const saved = await next?.handle(request);
-					if (saved && edited) {
+					if (edited) {
 						await totals.recalculate(request);
 					}
 					return saved;
