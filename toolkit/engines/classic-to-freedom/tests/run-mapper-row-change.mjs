@@ -1,7 +1,7 @@
 // A PAGE THAT REACTS TO A CHANGED DETAIL ROW. A Classic page recalculates a total in `onDetailChanged`, or in a detail's
 // `subscriber`, when a row of a detail was saved, added or deleted. These checks hold the plan to naming each such
-// detail, the built page to a handler of the event the platform sends for the row, and the run to a live check of the
-// three actions. The defective pages are recorded builds: one compares the list with what it remembers of it.
+// detail, the built page to the handlers of the row's event and of the changes the platform sends no event for, and the
+// run to a live check of each action. The recorded build compares the list with what it remembers of it.
 // Imported and run by `run-mapper.mjs`, which hands it its `check`.
 import fs from "node:fs";
 import path from "node:path";
