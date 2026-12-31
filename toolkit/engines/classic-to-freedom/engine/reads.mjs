@@ -86,7 +86,7 @@ export const slugKey = (key) => slugify(key);
 // key for another.
 // The vk types answered by a stand read under `reachability`. An `onstand` file holds a VALUE (a flag or a count);
 // a `relatedpage` file holds the `get-related-page-addon` response itself, and the gate does the matching.
-const READ_VK_TYPES = new Set(["onstand", "relatedpage"]);
+const READ_VK_TYPES = new Set(["onstand", "relatedpage", "rowchangecheck"]);
 function reachabilityWhat(key, vk) {
   const holds = vk.type === "relatedpage"
     ? `the file holds the response, copied WHOLE, under \`reachability.${key}\` — the gate matches its default and add pages against the built child page`

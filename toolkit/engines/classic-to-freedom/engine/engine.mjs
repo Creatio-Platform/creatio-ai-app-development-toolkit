@@ -1218,7 +1218,7 @@ export function schemaNodesOf(src) {
     .map((p) => [staticPropKey(p), p.value]).filter(([name, value]) => name && value));
   const diff = valueOf(obj, "diff");
   const aliased = diff?.type === "Identifier" ? scope.get(diff.name) : null;
-  return { methods, diff: aliased?.kind === "node" ? aliased.node : diff };
+  return { methods, details: objectNodeOf(valueOf(obj, "details"), scope), diff: aliased?.kind === "node" ? aliased.node : diff };
 }
 
 // Extract a named function/method BODY by brace-matching (a regex can't balance braces) — scopes

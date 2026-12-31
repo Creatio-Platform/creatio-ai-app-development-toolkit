@@ -26,6 +26,7 @@ import { runConfigPortChecks } from "./run-mapper-config-ports.mjs";
 import { runPlanAdjustmentChecks } from "./run-mapper-plan-adjustments.mjs";
 import { runModuleDepChecks } from "./run-mapper-module-deps.mjs";
 import { runModuleClosureChecks } from "./run-mapper-module-closure.mjs";
+import { runRowChangeChecks } from "./run-mapper-row-change.mjs";
 import { runModuleReexportChecks } from "./run-mapper-module-reexports.mjs";
 import { runBlockSizingChecks } from "./run-mapper-block-sizing.mjs";
 import { runVerifyFalseNegativeChecks, runCaptionKeyChecks, runEntityRuleChecks } from "./run-mapper-verify-false-negatives.mjs";
@@ -11006,6 +11007,7 @@ runDashboardWidgetChecks({ check, runMigrate, FIX,
   sectionManifest: (signals, planQuestions) => ({ ...placementBase, placement: FULL_PLACEMENT, signals, ...(planQuestions ? { planQuestions } : {}) }) });
 runModuleDepChecks({ check, verifyCtx, resolveVk, FIX });
 runModuleClosureChecks({ check, verifyCtx, resolveVk, FIX });
+runRowChangeChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FIX });
 runModuleReexportChecks({ check, verifyCtx, resolveVk, FIX });
 runBlockSizingChecks({ check, verifyCtx, resolveVk, renderVerify, result: pgRun, opts: pgOpts, childPlan: wideChild, FIX });
 

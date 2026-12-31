@@ -1,0 +1,143 @@
+// A PAGE THAT REACTS TO A CHANGED DETAIL ROW. A Classic page recalculates a total in `onDetailChanged`, or in a detail's
+// `subscriber`, when a row of a detail was saved, added or deleted. These checks hold the plan to naming each such
+// detail, the built page to a handler of the event the platform sends for the row, and the run to a live check of the
+// three actions. The defective pages are recorded builds: one compares the list with what it remembers of it.
+// Imported and run by `run-mapper.mjs`, which hands it its `check`.
+import fs from "node:fs";
+import path from "node:path";
+import { rowChangesOf } from "../engine/row-change.mjs";
+import { handlerEntriesByRequest } from "../../_page-quality/engine/bundle.mjs";
+
+export function runRowChangeChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FIX }) {
+  const BENCH = path.join(FIX, "..", "benchmark-workspace", "packages", "MbMigrationBench", "Schemas");
+  const classic = (name) => ({ pkg: "MbMigrationBench", body: fs.readFileSync(path.join(BENCH, name, `${name}.js`), "utf8") });
+  const DETAILS = ["MbContractItemDetail", "MbContractPaymentDetail"];
+  const manifest = (page = classic("MbContractPage")) => ({ entity: "MbContract", seed: [...CLEAN_SEED, classic("MbBaseDocumentPage")], schemas: [page],
+    detailSchemas: Object.fromEntries(DETAILS.map((name) => [name, classic(name).body])) });
+  const CHECK_KEY = "rowChange:main:MbContractItemDetail";
+  const m = manifest(), result = runMigration(m), opts = checklistOpts(m);
+  const linesWith = (md, text) => md.split("\n").filter((l) => l.includes(text));
+
+  // ---- which details the Classic page reacts to ----
+  const DETAIL_LIST = [{ element: "ItemsKey", detailSchema: "ItemsDetail", entity: "Item" }, { element: "NotesKey", detailSchema: "NotesDetail", entity: "Note" }];
+  const layer = (methods, details = "{}") => ({ moduleName: "UsrPage", src: `define("UsrPage", [], function() { return { entitySchemaName: "Doc", details: ${details}, methods: { ${methods} }, diff: [] }; });` });
+  const found = (...layers) => rowChangesOf(layers, DETAIL_LIST).map((r) => `${r.schema}${r.any ? "*" : ""}:${r.calls.join("+")}`).join(" ");
+  const reacts = (body, param = "detail") => found(layer(`onDetailChanged: function(${param}) { this.callParent(arguments); ${body} }`));
+  const reads = (title, value, expected) => check(`row change: ${title}`, () => value === expected, () => value);
+  reads("the detail an `if` names", reacts('if (detail.schemaName === "ItemsDetail") { this.recalc(); }'), "ItemsDetail:recalc");
+  reads("the same with `?.` and a check beside it", reacts('if (this.isReady() && detail?.schemaName === "ItemsDetail") { this.recalc(); }'), "ItemsDetail:recalc");
+  reads("the cases of a `switch`", reacts('switch (detail.schemaName) { case "ItemsDetail": case "NotesDetail": this.recalc(); break; default: break; }'), "ItemsDetail:recalc NotesDetail:recalc");
+  reads("a list of names", reacts('if (["ItemsDetail"].includes(detail.schemaName)) { this.recalc(); }'), "ItemsDetail:recalc");
+  reads("an early return for the others", reacts('if (detail.schemaName !== "ItemsDetail") { return; } this.recalc();'), "ItemsDetail:recalc");
+  reads("a call behind `&&`", reacts('detail.schemaName === "NotesDetail" && this.recalc();'), "NotesDetail:recalc");
+  reads("the name taken off the parameter", reacts('if (schemaName === "ItemsDetail") { this.recalc(); }', "{ schemaName }"), "ItemsDetail:recalc");
+  reads("the name kept in a variable", reacts('const name = detail.schemaName; if (name === "ItemsDetail") { this.recalc(); }'), "ItemsDetail:recalc");
+  reads("the branch of the other details", reacts('if (detail.schemaName === "ItemsDetail") { return; } else { this.recalc(); }'), "NotesDetail:recalc");
+  reads("a page that reacts to every detail", reacts("this.recalc();"), "ItemsDetail*:recalc NotesDetail*:recalc");
+  reads("a reaction to one detail beside one to every detail", reacts('this.count(); if (detail.schemaName === "ItemsDetail") { this.recalc(); }'), "ItemsDetail:count+recalc NotesDetail*:count");
+  reads("an override that only calls the parent is no reaction", reacts(""), "");
+  reads("a value read is no reaction", reacts('const id = this.get("Id");'), "");
+  reads("a detail the page does not have is no reaction", reacts('if (detail.schemaName === "GoneDetail") { this.recalc(); }'), "");
+  reads("an override without `callParent` replaces the lower one", found(layer("onDetailChanged: function() { this.recalc(); }"), layer("onDetailChanged: function() {}")), "");
+  reads("an override with `callParent` keeps it", found(layer("onDetailChanged: function() { this.recalc(); }"), layer("onDetailChanged: function() { this.callParent(arguments); }")), "ItemsDetail*:recalc NotesDetail*:recalc");
+  reads("the platform's own page is not read", rowChangesOf([{ ...layer("onDetailChanged: function() { this.recalc(); }"), moduleName: "BasePageV2" }], DETAIL_LIST).length, 0);
+  const subscribed = (subscriber) => layer("", `{ ItemsKey: { schemaName: "ItemsDetail", subscriber: ${subscriber} } }`);
+  reads("a `subscriber` that names a method", found(subscribed('{ methodName: "recalc" }')), "ItemsDetail:recalc");
+  reads("a `subscriber` with quoted keys", found(subscribed('{ "methodName": "recalc" }')), "ItemsDetail:recalc");
+  reads("a `subscriber` function", found(subscribed("function() { this.recalc(); }")), "ItemsDetail:recalc");
+  reads("an empty `subscriber` is no reaction", found(subscribed("function() {}")), "");
+  reads("a higher layer that restates the detail keeps its `subscriber`", found(subscribed('{ methodName: "recalc" }'), layer("", '{ ItemsKey: { schemaName: "ItemsDetail" } }')), "ItemsDetail:recalc");
+  reads("an override that drops the base call drops the `subscriber` too", found(subscribed('{ methodName: "recalc" }'), layer("onDetailChanged: function() {}")), "");
+
+  // ---- the plan ----
+  const planLines = linesWith(result.plan, "onDetailChanged");
+  check("row change: the plan names the detail the benchmark contract page reacts to, and what it calls",
+    () => planLines.some((l) => l.includes("`MbContractItemDetail`") && l.includes("`mbRecalculateAmount`")) && !planLines.some((l) => l.includes("MbContractPaymentDetail")), () => planLines);
+  const quiet = manifest({ pkg: "MbMigrationBench", body: classic("MbContractPage").body.replace("onDetailChanged:", "onSomethingElse:") });
+  const quietResult = runMigration(quiet);
+  check("row change: a page that reacts to no detail has no section in the plan and no rows",
+    () => !quietResult.plan.includes("row of a list changes") && !linesWith(renderVerify(quietResult, checklistOpts(quiet), {}).markdown, "[row change]").length);
+
+  // ---- the built page ----
+  const SOURCE = "MbContractItemDS";
+  const model = { dataSources: { PDS: { type: "crt.EntityDataSource", config: { entitySchemaName: "MbContract" } },
+    [SOURCE]: { type: "crt.EntityDataSource", config: { entitySchemaName: "MbContractItem" } },
+    PaymentsDS: { type: "crt.EntityDataSource", config: { entitySchemaName: "MbContractPayment" } } } };
+  const FORM = "UsrMbContractsV3App_FormPageModule", AMOUNT = "UsrMbContractsV3App_ContractAmountModule";
+  const recordedDir = path.join(FIX, "mbcontract-v3-recorded");
+  const readText = (f) => fs.readFileSync(path.join(recordedDir, f), "utf8");
+  const bundle = JSON.parse(readText("bundle-main.json"));
+  const modules = { [FORM]: readText(`modules/${FORM}.js`), [AMOUNT]: readText(`modules/${AMOUNT}.js`) };
+  const recorded = { ...bundle, schemaName: bundle.name, modelConfig: model };
+  const HANDLER = "[row change] the page reacts", LIVE = "[row change] live check";
+  // An evidence cell shows a backtick as a look-alike character.
+  const row = (label, page, extra = {}) => (linesWith(renderVerify(result, opts, { pages: { main: page }, ...extra }).markdown, label)[0] || "").replaceAll("\u02CB", "`");
+  const holds = (title, line, mark, ...texts) => check(`row change: ${title}`, () => line.includes(mark) && texts.every((t) => line.includes(t)), () => line);
+  const OPEN = "⚠ verify", CLOSED = "✅ Done", FAILED = "❌ MISSING";
+  const RECALCULATE = "await contractPage.recalculateAmountOnItemsChange(request);";
+  const RECIPE = `if (request.modelName === "${SOURCE}") { ${RECALCULATE} }`;
+  const DELETE = `if (result && request.dataSourceName === "${SOURCE}") { ${RECALCULATE} }`;
+  const handlers = (byRequest) => `[${Object.entries(byRequest).map(([request, body]) =>
+    `{ request: "${request}", handler: async (request, next) => { const result = await next?.handle(request); ${body} return result; } }`).join(", ")}]`;
+  const page = (handler, request = "crt.HandleModelEventRequest", more = { "crt.DeleteRecordsRequest": DELETE }) =>
+    ({ ...recorded, handlers: handlers({ [request]: handler, ...more }) });
+
+  holds("the recorded build that compares the list with a remembered one stays open", row(HANDLER, recorded, { modules }), OPEN, "crt.HandleModelEventRequest", "`MbContractItemDS`");
+  holds("a handler of the list's reload stays open", row(HANDLER, page(RECIPE.replace("modelName", "dataSourceName"), "crt.LoadDataRequest"), { modules }), OPEN, "crt.HandleModelEventRequest");
+  holds("the event handler of the list's data source closes it", row(HANDLER, page(RECIPE), { modules }), CLOSED);
+  holds("the data source named by a constant of the module closes it", row(HANDLER, page("if (request.modelName === contractPage.ITEMS_DATA_SOURCE) { await contractPage.recalculateAmountOnItemsChange(request); }"), { modules }), CLOSED);
+  holds("the handler that hands the request to a module closes it", row(HANDLER, page("await contractPage.onRowChanged(request);"),
+    { modules: { ...modules, [FORM]: `define("${FORM}", [], function() { const ITEMS = "${SOURCE}"; async function onRowChanged(request) { if (request.modelName === ITEMS) { await recalc(request); } } return { onRowChanged }; });` } }), CLOSED);
+  holds("a handler of another list's data source stays open", row(HANDLER, page(RECIPE.replace(SOURCE, "PaymentsDS")), { modules }), OPEN, "`MbContractItemDS`");
+  holds("a handler that answers every data source stays open: writing the total would call it again", row(HANDLER, page("await contractPage.recalculateAmountOnItemsChange(request);"), { modules }), OPEN, "`modelName`");
+  holds("a module that is not filed is named", row(HANDLER, page("await contractPage.onRowChanged(request);"), { modules: {} }), OPEN, `reads/modules/${FORM}.js`);
+  holds("a page nobody read stays open", linesWith(renderVerify(result, opts, { pages: {} }).markdown, HANDLER)[0] || "", OPEN);
+  holds("a page without the list's data source names the object to look for", row(HANDLER, { ...page(RECIPE), modelConfig: { dataSources: {} } }, { modules }), OPEN, "`MbContractItem`");
+
+  // ---- what the platform sends no event for ----
+  holds("a page that does not handle the delete of the list's toolbar stays open", row(HANDLER, page(RECIPE, undefined, {}), { modules }), OPEN, "`crt.DeleteRecordsRequest`", "`MbContractItemDS`");
+  holds("a delete handler of another list stays open", row(HANDLER, page(RECIPE, undefined, { "crt.DeleteRecordsRequest": DELETE.replace(SOURCE, "PaymentsDS") }), { modules }), OPEN, "`crt.DeleteRecordsRequest`");
+  const LIST = "ItemsList", OTHER = "PaymentsList";
+  const grid = (attribute, enable) => ({ name: `${attribute}Grid`, type: "crt.DataGrid", items: `$${attribute}`, features: { editable: { enable } } });
+  const attributes = { [LIST]: { modelConfig: { path: SOURCE } }, Items: { modelConfig: { path: SOURCE } }, [OTHER]: { modelConfig: { path: "PaymentsDS" } } };
+  const withLists = (built, ...grids) => ({ ...built, viewModelConfig: { attributes }, viewConfig: [...recorded.viewConfig, ...grids] });
+  const EDITS = { "crt.DeleteRecordsRequest": DELETE, "crt.SaveRecordsRequest": `if (result && request.itemsAttributeName === "${LIST}") { ${RECALCULATE} }`,
+    "crt.SaveRecordRequest": `if ((await request.$context.${LIST}).some((r) => r.HasUnsavedData)) { ${RECALCULATE} }` };
+  const without = (request) => Object.fromEntries(Object.entries(EDITS).filter(([key]) => key !== request));
+  const editable = (more) => row(HANDLER, withLists(page(RECIPE, undefined, more), grid(LIST, true)), { modules });
+  holds("a list edited in place needs the handler of its own save", editable(without("crt.SaveRecordsRequest")), OPEN, "`crt.SaveRecordsRequest`");
+  holds("a list edited in place needs the handler of the page's save", editable(without("crt.SaveRecordRequest")), OPEN, "`crt.SaveRecordRequest`");
+  holds("a page save that does not ask the rows for unsaved values stays open", editable({ ...EDITS, "crt.SaveRecordRequest": RECALCULATE }), OPEN, "`HasUnsavedData`");
+  holds("a list edited in place with every handler closes it", editable(EDITS), CLOSED);
+  holds("another list edited in place asks for nothing more", row(HANDLER, withLists(page(RECIPE), grid(LIST, false), grid(OTHER, true)), { modules }), CLOSED);
+
+  // ---- the page tried on a stand ----
+  const tried = path.join(FIX, "row-change-browser");
+  const triedHandlers = /SCHEMA_HANDLERS\*\/(\[[\s\S]*\])\/\*\*SCHEMA_HANDLERS/.exec(fs.readFileSync(path.join(tried, "page.js"), "utf8"))[1].replaceAll("ItemsDS", SOURCE);
+  const triedPage = (...requests) => withLists({ ...recorded, handlers: `[${[...handlerEntriesByRequest(triedHandlers)].filter(([request]) => requests.includes(request)).flatMap(([, entries]) => entries).join(", ")}]` },
+    grid("Items", true));
+  holds("the handlers that kept the total right on a stand close it", row(HANDLER, triedPage("crt.HandleModelEventRequest", ...Object.keys(EDITS)), {}), CLOSED);
+  holds("the handlers that lost changes on a stand leave it open", row(HANDLER, triedPage("crt.LoadDataRequest", "crt.HandleViewModelAttributeChangeRequest"), {}), OPEN, "crt.HandleModelEventRequest");
+  const { trials } = JSON.parse(fs.readFileSync(path.join(tried, "trials.json"), "utf8"));
+  const changed = trials.filter((t) => t.before !== t.after);
+  check("row change: the recorded trials show the event with its three requests right, and the reload of the list wrong, for every change",
+    () => changed.length > 0 && changed.every((t) => (t.event === t.after) === !t.withoutDeleteHandler && t.reload !== t.after));
+  check("row change: the recorded trials show the comparison with the remembered list wrong for the rows edited in the list, and only there",
+    () => changed.every((t) => (t.compare === t.after) === !t.case.startsWith("InList")));
+
+  // ---- the live check ----
+  const GOOD = { attribute: "PDS_MbAmount", change: { before: 100, page: 110, database: 110 }, add: { before: 110, page: 120, database: 120 }, delete: { before: 120, page: 110, database: 110 } };
+  const live = (record) => row(LIVE, page(RECIPE), { modules, reachability: { [CHECK_KEY]: record } });
+  holds("a check nobody made stays open and names its key", live(null), OPEN, CHECK_KEY, "recorded.json");
+  holds("a check of all three actions closes it", live(GOOD), CLOSED, "`PDS_MbAmount`");
+  const liveInList = (record) => row(LIVE, withLists(page(RECIPE, undefined, EDITS), grid(LIST, true)), { modules, reachability: { [CHECK_KEY]: record } });
+  holds("a list edited in place needs the edit in the list too", liveInList(GOOD), OPEN, "editInList");
+  holds("the edit in the list closes it", liveInList({ ...GOOD, editInList: { before: 110, page: 125, database: 125 } }), CLOSED);
+  holds("a missing action stays open and is named", live({ ...GOOD, delete: undefined }), OPEN, "delete");
+  holds("a missing value stays open", live({ ...GOOD, add: { before: 110, page: 120 } }), OPEN, "add");
+  holds("a page that differs from the database fails", live({ ...GOOD, change: { before: 100, page: 100, database: 110 } }), FAILED, "change");
+  holds("a value that did not change anywhere fails", live({ ...GOOD, add: { before: 110, page: 110, database: 110 } }), FAILED, "add");
+  holds("an action the Classic list does not offer is recorded with its reason", live({ ...GOOD, delete: { notApplicable: "the Classic list has no delete" } }), CLOSED);
+  holds("all three actions ruled out is no check", live({ attribute: "PDS_MbAmount", change: { notApplicable: "a" }, add: { notApplicable: "b" }, delete: { notApplicable: "c" } }), OPEN);
+  holds("an unnamed value stays open", live({ ...GOOD, attribute: "" }), OPEN, "attribute");
+}
