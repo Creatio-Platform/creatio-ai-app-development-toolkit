@@ -361,6 +361,44 @@ function registeredNames(v) {
   return [...String(v).matchAll(/["']([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z_$][\w$]*)+)["']\s*:/g)].map((m) => m[1]);
 }
 
+// What a page's model says about its data: the primary data source it names, and every data source as `[name, object]`,
+// the object null for one no list of the page shows. `modelConfig` and `viewModelConfig` are merged objects, their
+// source, or the operations of a page body's diff; of a diff only what it merges or inserts is read.
+export function pageDataOf(entry) {
+  const { primaryDataSourceName, dataSources } = modelObject(entry?.modelConfig);
+  const lists = Object.values(modelObject(entry?.viewModelConfig).attributes || {}).filter((a) => a?.isCollection).map((a) => a.modelConfig?.path);
+  return { primaryName: typeof primaryDataSourceName === "string" ? primaryDataSourceName : null,
+    dataSources: Object.entries(dataSources || {}).map(([name, ds]) => [name, (lists.includes(name) && ds?.config?.entitySchemaName) || null]) };
+}
+
+function modelObject(model) {
+  const value = typeof model === "string" ? plainValue(parseJsExpression(model)) : model;
+  if (!Array.isArray(value)) return isObj(value) ? value : {};
+  const merged = Object.create(null);
+  for (const op of value) if (isObj(op?.values) && op.operation !== "remove") mergeAt(merged, Array.isArray(op.path) ? op.path : [], op.values);
+  return merged;
+}
+
+// Merges an object into the one at a path of `target`. The objects it makes have no prototype: the keys are the page's.
+function mergeAt(target, path, values) {
+  const at = path.reduce((node, key) => (node[key] = isObj(node[key]) ? node[key] : Object.create(null)), target);
+  for (const [key, value] of Object.entries(values)) {
+    if (isObj(value)) mergeAt(at, [key], value);
+    else at[key] = value;
+  }
+}
+
+const MAX_MODEL_DEPTH = 40;
+
+// The plain value a literal writes. What is no literal is undefined.
+function plainValue(node, depth = 0) {
+  if (!node || depth > MAX_MODEL_DEPTH) return undefined;
+  if (node.type === "Literal") return node.value;
+  if (node.type === "ArrayExpression") return node.elements.map((e) => plainValue(e, depth + 1));
+  if (node.type !== "ObjectExpression") return undefined;
+  return Object.fromEntries(node.properties.filter((p) => staticPropKey(p) !== null).map((p) => [staticPropKey(p), plainValue(p.value, depth + 1)]));
+}
+
 // The names outside the confirmed namespace, `[{ kind, name }]`. `prefixes` is `prefixesOf(conventions)`. The
 // namespace is the text before the FIRST dot (`ab.Order.Approve` is in `ab`), compared without case; a name with no
 // namespace at all is outside it. `crt.` is the platform's and always allowed. A kind not provided is skipped.

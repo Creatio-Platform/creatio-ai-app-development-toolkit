@@ -74,6 +74,10 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
     ["one of the lists a loop reloads", inForm(`${EACH_ROW}\nfor (const name of ["NotesDS", "ItemsDS"]) { ${send(load("name"))} }`)],
     ["the request holds a key of the run's own", inForm(`${EACH_ROW}\n${send(load(`"ItemsDS"`, `config: { loadType: "reload" }, [FLAG]: true`))}`, `const FLAG = "usrSkipTotals";`)],
     ["the list is the page's primary data source", reloads({ main: { ...page(), schemaName: "UsrDoc_ListPage", deps: JSON.stringify(["@creatio-devkit/common", "UsrDoc_ListPageModule"]), ...pageModel({ PDS: "UsrDocItem" }, ["PDS"]) } }, { UsrDoc_ListPageModule: define("UsrDoc_ListPageModule", [], "", `async function act(request) {\n${EACH_ROW}\n${send(load(`"PDS"`))}\n}`, "{ act }") })],
+    ["a shared module names the page's primary list itself", reloads({ main: { ...page("await shared.close(ids, request);"), ...pageModel({ PDS: "UsrDocItem" }, ["PDS"]) } }, { ...formModule(""), [SHARED]: define(SHARED, [], "", `async function close(ids, request) {\n${EACH_ROW}\n${send(load(`"PDS"`))}\n}`, "{ close }") })],
+    ["the page model is the diff of a page body", inForm(`${EACH_ROW}\n${RELOAD}`, "", {
+      modelConfig: JSON.stringify([{ operation: "merge", path: [], values: { primaryDataSourceName: "PDS" } }, { operation: "merge", path: ["dataSources"], values: { ItemsDS: DOC_MODEL.modelConfig.dataSources.ItemsDS } }]),
+      viewModelConfig: JSON.stringify([{ operation: "merge", path: ["attributes"], values: { ItemsDS_List: DOC_MODEL.viewModelConfig.attributes.ItemsDS_List } }]) })],
     ["the page model is source text", inForm(`${EACH_ROW}\n${RELOAD}`, "", { modelConfig: JSON.stringify(DOC_MODEL.modelConfig), viewModelConfig: JSON.stringify(DOC_MODEL.viewModelConfig) })],
     ["a list of the updating promises is awaited first", inForm(`${MODEL}\nconst writes = ids.map((id) => model.update({ UsrIsActive: false }, ${BY_ID}));\nawait Promise.all(writes);\n${RELOAD}`)],
     ["a `finally` reloads what the `try` updated", inForm(`try { ${EACH_ROW} return; } finally { ${RELOAD} }`)],
@@ -125,9 +129,11 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
     ["the list is computed", inForm(`${EACH_ROW}\n${send(load("listOf(request)"))}`)],
     ["a helper that treats one list its own way", inForm(`${EACH_ROW}\nawait reloadData(request, "ItemsDS");`, `async function reloadData(request, name) { if (name === "ItemsDS") { return; } ${send(load("name"))} }`)],
     ["the page was read without its models", inForm(`${EACH_ROW}\n${RELOAD}`, "", { modelConfig: undefined, viewModelConfig: undefined })],
-    ["two pages give the name to lists of different objects", twoPages("UsrOtherItem")],
     ["functions that call each other", inForm("await a(request, ids);", `async function a(request, ids) { await b(request, ids); } async function b(request, ids) { await a(request, ids); }`)],
   ], (found) => found.length === 0);
+  const differ = twoPages("UsrOtherItem");
+  check("list reload: when two pages give the name to lists of different objects, only the page that shows the updated rows is told, on its own call",
+    () => once(differ) && differ[0].section === "handlers", () => differ);
   const agreed = twoPages("UsrDocItem");
   check("list reload: one finding when two pages give the name to lists of the same object", () => once(agreed), () => agreed);
 

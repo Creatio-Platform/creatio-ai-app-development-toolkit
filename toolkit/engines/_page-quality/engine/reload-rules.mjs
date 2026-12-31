@@ -189,8 +189,9 @@ function loadRequestOf(node, scope) {
 // ---- values ----
 
 // What the value at `path` inside an expression can be, as a list of terms: `{ kind: "node" }` (a literal, a function,
-// an object), `{ kind: "made" }` (what a call or a `new` returns), `{ kind: "param" }` (whatever the callers of a function pass), missing, or unknown. A param term carries
-// the `fallbacks` that apply when its caller leaves the value out.
+// an object), `{ kind: "made" }` (what a call or a `new` returns), `{ kind: "param" }` (whatever the callers of a
+// function pass), missing, or unknown. A param term carries the `fallbacks` that apply when its caller leaves the value
+// out.
 export function resolve(node, path, scope, modules) {
   return resolveStep(node, path, scope, { modules, left: MAX_RESOLVED }, 0);
 }
@@ -272,8 +273,9 @@ function resolveProperty(node, path, scope, go, readFallback, end = node.propert
   for (let i = end - 1; i >= 0; i--) {
     const p = node.properties[i];
     if (p.type === "SpreadElement") return withFallbacks(path, [{ at: 1, node, path, scope, before: i }], (at) => go(p.argument, at, scope), readFallback);
-    if (staticPropKey(p) === null) return [UNKNOWN];
-    if (staticPropKey(p) === key) return go(p.value, rest, scope);
+    const names = p.computed ? go(p.key, [], scope).map(literalOf) : [staticPropKey(p)];
+    if (names.length !== 1 || names[0] == null) return [UNKNOWN];
+    if (String(names[0]) === key) return go(p.value, rest, scope);
   }
   return [MISSING];
 }
@@ -326,7 +328,7 @@ function copiedLiterals(read, modules, callsOf) {
   return out;
 }
 
-const unique = (xs) => [...new Set(xs)];
+export const unique = (xs) => [...new Set(xs)];
 
 // The calls of each function of the run.
 function callIndex(read, modules) {

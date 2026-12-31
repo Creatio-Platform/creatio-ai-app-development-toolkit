@@ -65,7 +65,7 @@ console.log("\n— the surface a consumer imports");
 const SURFACE = {
   "ast.mjs": ["getAcornParse", "parseDefineModule", "parseJsExpression", "walkAstBounded", "staticPropKey", "isFnNode", "isFunction", "childNodesOf", "lineOf", "endLineOf", "stringSlots"],
   "bundle.mjs": ["GUID_RE", "NAME_KINDS", "DEFAULT_REQUEST_PREFIX", "MODULE_SCHEMA_NAME", "normalizePrefix", "prefixesOf", "bundleDeps", "bundleArgs", "moduleAliases",
-    "moduleShape", "handlerEntriesByRequest", "bundleCustomNames", "foreignNames", "memberKey", "importedModulesOf", "moduleSection"],
+    "moduleShape", "handlerEntriesByRequest", "bundleCustomNames", "foreignNames", "memberKey", "importedModulesOf", "moduleSection", "pageDataOf"],
   "modulewalk.mjs": ["moduleCallsIn", "walkModuleCalls"],
   "sourcetext.mjs": ["reEsc", "codeOnly", "calledIn", "IDENT"],
   "nearcopy.mjs": ["nearCopies", "literalConstantsOf", "reimplementedExports", "bindingNames"],

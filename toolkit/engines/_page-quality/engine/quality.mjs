@@ -21,7 +21,7 @@
 // that hold outside a page section run over those too: the read-back files each module's source (`built.modules`),
 // and a page carries the findings of every module it imports, directly or through another module.
 import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFunction, lineOf, walkAstBounded } from "./ast.mjs";
-import { GUID_RE, bundleDeps, importedModulesOf, moduleSection } from "./bundle.mjs";
+import { GUID_RE, bundleDeps, importedModulesOf, moduleSection, pageDataOf } from "./bundle.mjs";
 import { nearCopies, literalConstantsOf, reimplementedExports, bindingNames } from "./nearcopy.mjs";
 import { SDK_SURFACE_RULE, undocumentedSdkFindings } from "./runtime-rules.mjs";
 import { DEFAULT_PRIMARY_SOURCE, RECORD_RELOAD_RULE, readRun, recordReloads } from "./reload-rules.mjs";
@@ -474,7 +474,8 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
   reportPagesWithoutModule(byPage, pages);
   reportCopiedHandlers(byPage, bindings);
   byPage.modules = new Map();
-  if (!modules || !keys.length) { reportReloads(byPage, pages, bindings, []); return; }
+  const pageModules = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
+  if (!modules || !keys.length) { reportReloads(byPage, pages, bindings, pageModules, []); return; }
   const recordOf = (moduleName) => {
     const key = moduleOwner(moduleName, pages, keys);
     if (!byPage.modules.has(key)) byPage.modules.set(key, { findings: [], unreadable: [] });
@@ -489,10 +490,9 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
   // A function on either side of a reported copy is not reported again as doing what an export does: which side the
   // copy check calls the copy follows the modules' names, not which one is shared.
   const copied = new Set([...reportModuleCopies(read, byPage, report), ...reportNearCopies(read, report)]);
-  const pageModules = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
   reportReimplementedExports(read, pageModules, wholeRun, (fn) => copied.has(fn), report);
   reportSharedValues(read, report);
-  reportReloads(byPage, pages, bindings, read, report);
+  reportReloads(byPage, pages, bindings, pageModules, read, report);
   const importers = importerFacts(pages, byPage, bindings, read);
   // Judged only where every user is a run page or a run module: a run page's own `<PageSchema>Module`, and a module a
   // build task of this run created (`created`). A module an earlier run created (a shared module a section migrated
@@ -793,39 +793,7 @@ function reportSharedValues(read, report) {
 // The callers a finding names; more are counted.
 const LISTED_CALLERS = 3;
 
-// The primary data source a page model declares, as a list. The page optimizer hands the model as source text.
-function primaryNamesOf(modelConfig) {
-  const names = [];
-  if (typeof modelConfig !== "string") names.push(modelConfig?.primaryDataSourceName);
-  else {
-    const root = parseJsExpression(modelConfig);
-    if (root) walkAstBounded(root, (n) => { if (n.type === "Property" && staticPropKey(n) === "primaryDataSourceName") names.push(n.value.value); });
-  }
-  return names.filter((n) => typeof n === "string" && n);
-}
-
 const markUnreadable = (page, section) => { if (!page.unreadable.includes(section)) page.unreadable.push(section); };
-
-// A value of a page model: the object itself, or what its source text writes as plain literals.
-function modelValue(model) {
-  return typeof model === "string" ? plainValue(parseJsExpression(model)) : model;
-}
-
-function plainValue(node, depth = 0) {
-  if (!node || depth > MAX_MODEL_DEPTH) return undefined;
-  if (node.type === "Literal") return node.value;
-  if (node.type === "ArrayExpression") return node.elements.map((e) => plainValue(e, depth + 1));
-  if (node.type !== "ObjectExpression") return undefined;
-  return Object.fromEntries(node.properties.filter((p) => staticPropKey(p) !== null).map((p) => [staticPropKey(p), plainValue(p.value, depth + 1)]));
-}
-const MAX_MODEL_DEPTH = 40;
-
-// The data sources a page model declares, each with its object, null for one no list of the page shows.
-function dataSourcesOf(page) {
-  const attributes = Object.values(modelValue(page?.viewModelConfig)?.attributes || {});
-  const shown = new Set(attributes.filter((a) => a?.isCollection).map((a) => a.modelConfig?.path));
-  return Object.entries(modelValue(page?.modelConfig)?.dataSources || {}).map(([name, ds]) => [name, (shown.has(name) && ds?.config?.entitySchemaName) || null]);
-}
 
 // The object of each list data source of the pages a source serves. A name that is no list on one of them, or a list of
 // another object, says nothing about the code they share. Neither does a name in `except`.
@@ -836,21 +804,23 @@ function listsOf(sourcesOfPages, except) {
 }
 
 // The reloads that lose the record of a page or the rows of a list, on the page or the module that writes them.
-function reportReloads(byPage, pages, bindings, read, report) {
+// `pageModules` are the pages' own modules. In any other module the name of a primary data source can be the one of
+// every page, since they mostly share it, so it names no list there.
+function reportReloads(byPage, pages, bindings, pageModules, read, report) {
   const keys = Object.keys(pages);
-  const models = new Map(keys.map((key) => [key, { primaryNames: primaryNamesOf(pages[key]?.modelConfig), dataSources: dataSourcesOf(pages[key]) }]));
-  // Every page has a primary data source, mostly under one name: in a module that is no page's own, that name can be
-  // the one of any page.
-  const ownModules = new Set(keys.map((key) => pageSchemaOf(pages[key]) + "Module"));
-  const servedBy = (pageKeys, shared = false) => {
-    const primaryNames = pageKeys.flatMap((key) => models.get(key).primaryNames);
-    return { primaryNames, lists: listsOf(pageKeys.map((key) => models.get(key).dataSources), shared ? [DEFAULT_PRIMARY_SOURCE, ...primaryNames] : []) };
-  };
+  const data = new Map(keys.map((key) => [key, pageDataOf(pages[key])]));
+  const namesOf = (pageKeys) => pageKeys.map((key) => data.get(key).primaryName).filter(Boolean);
+  const listNames = (pageKeys, except = []) => listsOf(pageKeys.map((key) => data.get(key).dataSources), except);
   const sections = keys.flatMap((key) => (byPage.get(key)?.asts || []).map(({ section, ast }) => ({ root: ast, deps: bindings.get(key) || new Map(),
-    ...servedBy([key]), unread: () => markUnreadable(byPage.get(key), section), place: (line) => `page ${codeName(key)} ${section} line ${line}`,
+    primaryNames: namesOf([key]), lists: listNames([key]), unread: () => markUnreadable(byPage.get(key), section), place: (line) => `page ${codeName(key)} ${section} line ${line}`,
     file: (rule, line, text) => byPage.get(key).findings.push(finding(rule, section, line, text)) })));
-  const modules = read.map((m) => ({ moduleName: m.name, root: m.factory.body, returned: m.returned, deps: m.argOf,
-    ...servedBy(keys.filter((key) => byPage.get(key)?.modules?.includes(m.name)), !ownModules.has(m.name)), place: (line) => `${codeName(m.name)} line ${line}`, file: (rule, line, text) => report(m.name, rule, line, text) }));
+  const modules = read.map((m) => {
+    const importers = keys.filter((key) => byPage.get(key)?.modules?.includes(m.name));
+    const primaryNames = namesOf(importers);
+    const lists = listNames(importers, pageModules.has(m.name) ? [] : [DEFAULT_PRIMARY_SOURCE, ...primaryNames]);
+    return { moduleName: m.name, root: m.factory.body, returned: m.returned, deps: m.argOf, primaryNames, lists,
+      place: (line) => `${codeName(m.name)} line ${line}`, file: (rule, line, text) => report(m.name, rule, line, text) };
+  });
   const run = readRun([...sections, ...modules]);
   reportRecordReloads(run);
   reportListReloads(run);
