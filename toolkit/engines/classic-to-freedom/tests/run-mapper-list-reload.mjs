@@ -39,6 +39,9 @@ const send = (literal) => `await sdk.HandlerChainService.instance.process(${lite
 const RELOAD = send(load(`"ItemsDS"`));
 const REFRESH = (names) => send(`{ type: "crt.LoadDataRequest", $context: request.$context, refreshDataConfig: { mode: "RefreshSpecific", targetDataSourceNames: ${names} } }`);
 const RUN_PROCESS = send(`{ type: "crt.RunBusinessProcessRequest", processName: "UsrRecalculate", $context: request.$context }`);
+const CALL_SERVICE = `await new sdk.HttpClientService().post("/rest/UsrItems/Sum", { ids });`;
+const PROCESS = (name) => `await sdk.HandlerChainService.instance.process(${name});`;
+const LOAD_ITEMS = `const load = ${load('"ItemsDS"')};`;
 // "Deactivate selected" as a run writes it: one function updates the rows, another tells the user and reloads.
 const DEACTIVATE = `async function deactivateItems(ids) {\n${MODEL}\nlet failed = 0;\nfor (const id of ids) { try { ${UPDATE} } catch (e) { failed++; } }\nreturn { total: ids.length, failed };\n}`;
 const RELOAD_HELPER = `async function reloadData(request, name) { ${send(load("name"))} }`;
@@ -83,6 +86,11 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
     ["a `finally` reloads what the `try` updated", inForm(`try { ${EACH_ROW} return; } finally { ${RELOAD} }`)],
     ["one case of a `switch` updates", inForm(`switch (request.kind) { case "one": ${EACH_ROW} break; default: break; }\n${RELOAD}`)],
     ["a helper runs the update it is given", inForm(`await guarded(async () => { ${EACH_ROW} });\n${RELOAD}`, `async function guarded(work) { try { await work(); } catch (e) { report(e); } }`)],
+    ["the branch with the service call returns before the reload", inForm(`${EACH_ROW}\nif (request.sum) { ${CALL_SERVICE} return; }\n${RELOAD}`)],
+    ["the rows are updated after the service call", inForm(`${CALL_SERVICE}\n${EACH_ROW}\n${RELOAD}`)],
+    ["the request is kept in a constant and gets only its context later", inForm(`${EACH_ROW}\n${LOAD_ITEMS}\nload.$context = request.$context;\n${PROCESS("load")}`)],
+    ["the request is a copy that names the list", inForm(`${EACH_ROW}\n${PROCESS('{ ...BASE, dataSourceName: "ItemsDS" }')}`, `const BASE = { type: "crt.LoadDataRequest", config: { loadType: "reload" } };`)],
+    ["a reload follows functions that call each other", inForm(`await a(request, ids);\n${RELOAD}`, `async function a(request, ids) { ${EACH_ROW} await b(request, ids); } async function b(request, ids) { await a(request, ids); }`)],
     ["the update is one branch and the reload follows both", inForm(`if (ids.length) { ${EACH_ROW} }\n${RELOAD}`)],
   ], once);
 
@@ -112,6 +120,19 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
     ["a service changes the rows", inForm(`const http = new sdk.HttpClientService();\nawait http.post("/rest/UsrItems/Close", { ids });\n${RELOAD}`)],
     ["a process runs between the update and the reload", inForm(`${EACH_ROW}\n${RUN_PROCESS}\n${RELOAD}`)],
     ["a helper calls a service between the update and the reload", inForm(`${EACH_ROW}\nawait recalculate(ids);\n${RELOAD}`, `async function recalculate(ids) { const http = new sdk.HttpClientService(); await http.post("/rest/UsrItems/Sum", { ids }); }`)],
+    ["a service call in a `try` after the update", inForm(`${EACH_ROW}\ntry { ${CALL_SERVICE} } catch (e) { await tell(request, e); }\n${RELOAD}`)],
+    ["a process in a `try` after the update", inForm(`${EACH_ROW}\ntry { ${RUN_PROCESS} } catch (e) { await tell(request, e); }\n${RELOAD}`)],
+    ["a `catch` reloads after the service call in its `try`", inForm(`${EACH_ROW}\ntry { ${CALL_SERVICE} return; } catch (e) { ${RELOAD} }`)],
+    ["a service call in one branch after the update", inForm(`${EACH_ROW}\nif (request.sum) { ${CALL_SERVICE} }\n${RELOAD}`)],
+    ["a service call in a loop after the update", inForm(`${EACH_ROW}\nfor (const id of ids) { ${CALL_SERVICE} }\n${RELOAD}`)],
+    ["a service call in a callback after the update", inForm(`${EACH_ROW}\nawait Promise.all(ids.map(async (id) => { ${CALL_SERVICE} }));\n${RELOAD}`)],
+    ["a service call in one case of a `switch` after the update", inForm(`${EACH_ROW}\nswitch (request.kind) { case "sum": ${CALL_SERVICE} break; default: break; }\n${RELOAD}`)],
+    ["the request gets its parameters by assignment", inForm(`${EACH_ROW}\n${LOAD_ITEMS}\nload.parameters = [filter];\n${PROCESS("load")}`)],
+    ["the request gets its parameters from `Object.assign`", inForm(`${EACH_ROW}\n${LOAD_ITEMS}\nObject.assign(load, { parameters: [filter] });\n${PROCESS("load")}`)],
+    ["the request gets another load type by assignment", inForm(`${EACH_ROW}\n${LOAD_ITEMS}\nload.config.loadType = "load";\n${PROCESS("load")}`)],
+    ["a copy of the request gets parameters", inForm(`${EACH_ROW}\n${LOAD_ITEMS}\n${PROCESS("{ ...load, parameters: [filter] }")}`)],
+    ["a helper copies the request and adds parameters", inForm(`${EACH_ROW}\nawait sendFor(${load('"ItemsDS"')});`, `async function sendFor(more) { ${PROCESS("{ ...more, parameters: [filter] }")} }`)],
+    ["a helper adds parameters to the request it gets", inForm(`${EACH_ROW}\nawait sendFor(${load('"ItemsDS"')});`, `async function sendFor(more) { more.parameters = [filter]; ${PROCESS("more")} }`)],
     ["the record the page shows is updated, not a list", inForm(`const model = await sdk.Model.create("UsrDoc");\n${UPDATE}\n${send(load('"PDS"'))}`)],
     ["the update and the reload are two branches", inForm(`if (request.all) { ${EACH_ROW} } else { ${RELOAD} }`)],
     ["the branch with the update returns", inForm(`if (ids.length) { ${EACH_ROW} return; }\n${RELOAD}`)],
@@ -129,7 +150,7 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
     ["the list is computed", inForm(`${EACH_ROW}\n${send(load("listOf(request)"))}`)],
     ["a helper that treats one list its own way", inForm(`${EACH_ROW}\nawait reloadData(request, "ItemsDS");`, `async function reloadData(request, name) { if (name === "ItemsDS") { return; } ${send(load("name"))} }`)],
     ["the page was read without its models", inForm(`${EACH_ROW}\n${RELOAD}`, "", { modelConfig: undefined, viewModelConfig: undefined })],
-    ["functions that call each other", inForm("await a(request, ids);", `async function a(request, ids) { await b(request, ids); } async function b(request, ids) { await a(request, ids); }`)],
+    ["functions that call each other", inForm("await a(request, ids);", `async function a(request, ids) { ${EACH_ROW} await b(request, ids); } async function b(request, ids) { await a(request, ids); }`)],
   ], (found) => found.length === 0);
   const differ = twoPages("UsrOtherItem");
   check("list reload: when two pages give the name to lists of different objects, only the page that shows the updated rows is told, on its own call",
@@ -153,7 +174,8 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
     () => trials.length === 27 && lost("A") === 8 && lost("B") === 8 && lost("C") === 0, () => ["A", "B", "C"].map(lost));
   const body = fs.readFileSync(path.join(browser, "page.js"), "utf8");
   const section = (name) => body.split(`/**${name}*/`)[1];
-  const recordedPage = (handlers) => reloads({ main: { schemaName: "UsrReloadRace_Page", args: section("SCHEMA_ARGS"), deps: section("SCHEMA_DEPS"), handlers, ...pageModel({ RowsDS: "UsrReloadRaceRow" }, ["RowsDS"]) } });
+  const recordedPage = (handlers) => reloads({ main: { schemaName: "UsrReloadRace_Page", args: section("SCHEMA_ARGS"), deps: section("SCHEMA_DEPS"), handlers,
+    modelConfig: section("SCHEMA_MODEL_CONFIG_DIFF"), viewModelConfig: section("SCHEMA_VIEW_MODEL_CONFIG_DIFF") } });
   const reloadStart = section("SCHEMA_HANDLERS").indexOf('if (request.reload !== "none")'), reloadEnd = section("SCHEMA_HANDLERS").indexOf("return next?.handle(request);");
   const kept = section("SCHEMA_HANDLERS").slice(0, reloadStart) + section("SCHEMA_HANDLERS").slice(reloadEnd);
   const lostRows = recordedPage(section("SCHEMA_HANDLERS")), keptRows = recordedPage(kept);

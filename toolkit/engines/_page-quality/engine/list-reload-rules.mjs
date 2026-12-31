@@ -5,11 +5,11 @@
 //
 // The update and the reload rarely sit in one function, so each function is walked in the order it runs, with the
 // functions it calls walked at their call. A branch that leaves the function takes its updates with it. A change made on
-// the server (a process, a service call) after the update is a reason to reload, so it ends the search. What cannot be
-// read is never reported. Nothing is evaluated.
-import { childNodesOf, isFunction, lineOf, staticPropKey } from "./ast.mjs";
+// the server (a process, a service call) after the update is a reason to reload, also when only some ways through the
+// code make it. What cannot be read is never reported. Nothing is evaluated.
+import { childNodesOf, isFunction, lineOf } from "./ast.mjs";
 import { memberKey } from "./bundle.mjs";
-import { EACH, LOAD_REQUEST, UNKNOWN, argumentOf, literalOf, resolve, unique } from "./reload-rules.mjs";
+import { EACH, LOAD_REQUEST, UNKNOWN, argumentOf, literalOf, namesRequest, resolve, unique } from "./reload-rules.mjs";
 
 export const LIST_RELOAD_RULE = "list-reload-after-row-update";
 
@@ -22,13 +22,13 @@ const LOOPS = new Set(["ForStatement", "ForInStatement", "ForOfStatement", "Whil
 const MAX_CALL_DEPTH = 8;
 const MAX_NODES = 20000;
 
-const DEAD = Object.freeze({ dead: true, updates: Object.freeze([]) });
-const NOTHING = Object.freeze({ dead: false, updates: Object.freeze([]) });
+const DEAD = Object.freeze({ dead: true, updates: Object.freeze([]), cleared: Object.freeze([]) });
+const NOTHING = Object.freeze({ ...DEAD, dead: false });
 
 // Every place of the run where a list is reloaded after its rows were updated, as `{ source, line, list, object,
 // updatedAt }`: the source and line of the reload, or of the call that leads to it, in the function where the two meet.
 // `run` is what `readRun` read. A source's `lists` holds the object of each list data source its pages show.
-export function listReloadsAfterUpdate({ read, modules }) {
+export function listReloadsAfterUpdate({ read, modules, copied }) {
   if (!read.some((s) => s.calls.some((c) => memberKey(c.node.callee) === "update"))) return [];
   const scopes = new Map(read.flatMap((s) => [...s.scopes]));
   const sourceOf = new Map(read.flatMap((s) => s.functions.map((fn) => [fn, s])));
@@ -38,15 +38,18 @@ export function listReloadsAfterUpdate({ read, modules }) {
     if (!found.get(hit.node).has(hit.list)) found.get(hit.node).set(hit.list, hit);
   };
   for (const [fn, source] of sourceOf) {
-    if (source.lists.size) new Walk({ scopes, sourceOf, modules, report }).runFunction(NOTHING, { fn, source, parent: null, call: null, inPlace: false, depth: 0 });
+    if (source.lists.size) new Walk({ scopes, sourceOf, modules, copied, report }).runFunction(NOTHING, { fn, source, parent: null, call: null, inPlace: false, depth: 0 });
   }
   return [...found.values()].flatMap((byList) => [...byList.values()]).map(({ node, ...hit }) => ({ ...hit, line: lineOf(node) }));
 }
 
-// The state after code that ran one of several ways: the updates of every way that goes on.
+// The state after code that ran one of several ways: the updates of every way that goes on, without the ones that one
+// of them cleared.
 function merge(...states) {
   const live = states.filter((s) => !s.dead);
-  return live.length ? { dead: false, updates: unique(live.flatMap((s) => s.updates)) } : DEAD;
+  if (!live.length) return DEAD;
+  const cleared = unique(live.flatMap((s) => s.cleared));
+  return { dead: false, cleared, updates: unique(live.flatMap((s) => s.updates)).filter((u) => !cleared.includes(u)) };
 }
 
 const isModel = (node) => node?.type === "CallExpression" && memberKey(node.callee) === "create" && memberKey(node.callee.object) === "Model";
@@ -54,7 +57,8 @@ const isServerService = (node) => node?.type === "NewExpression" && SERVER_SERVI
 
 // One walk from one function. A frame is a function on the way: `{ fn, source, parent, call, inPlace, depth }`, with
 // the call that runs it and whether that call only gets the function as a callback. A state is
-// `{ dead, updates }`: whether the code has left the function, and the updates made so far.
+// `{ dead, updates, cleared }`: whether the code has left the function, the updates made so far, and the ones that a
+// change on the server followed.
 class Walk {
   constructor(run) {
     Object.assign(this, run);
@@ -62,6 +66,8 @@ class Walk {
     // The states at each `return` of the function, and at each `break` or `continue` of the loop, being walked.
     this.returns = [];
     this.jumps = [];
+    // Every update that a change on the server followed on some way walked so far.
+    this.cleared = [];
   }
 
   // The state after a call of the frame's function: its end and its returns.
@@ -120,11 +126,13 @@ class Walk {
     return merge(state, this.collect("jumps", () => this.runAll(childNodesOf(node), state, frame)));
   }
 
-  // The `catch` runs when the call before it failed, so it starts with what was updated before the `try`.
+  // The `catch` runs when a call of the `try` failed, so it starts with what was updated before the `try`. A change on
+  // the server that the `try` asked for may have been made.
   runTry(node, state, frame) {
-    const returned = this.returns.length;
+    const returned = this.returns.length, clearedBefore = this.cleared.length;
     const tried = this.run(node.block, state, frame);
-    const after = merge(tried, node.handler ? this.run(node.handler.body, state, frame) : DEAD);
+    const failed = merge(state, { ...NOTHING, cleared: this.cleared.slice(clearedBefore) });
+    const after = merge(tried, node.handler ? this.run(node.handler.body, failed, frame) : DEAD);
     if (!node.finalizer) return after;
     // The `finally` also runs on the way out of a `return`, and the code after it does not.
     this.run(node.finalizer, merge(...this.returns.slice(returned)), frame);
@@ -143,9 +151,9 @@ class Walk {
     const method = node.callee.type === "MemberExpression" ? memberKey(node.callee) : null;
     if (method === "update") {
       const updated = this.updatedObject(node, frame);
-      if (updated) return { dead: false, updates: [...before.updates, { node, frame, ...updated }] };
+      if (updated) return { ...before, updates: [...before.updates, { node, frame, ...updated }] };
     }
-    if (method && before.updates.length && this.valuesOf(node.callee.object, node, frame).some((v) => isServerService(v.node))) return NOTHING;
+    if (method && before.updates.length && this.valuesOf(node.callee.object, node, frame).some((v) => isServerService(v.node))) return this.changeOnServer(before);
     const inPlace = IN_PLACE_CALLBACKS.has(method);
     const called = this.valuesOf(inPlace ? node.arguments[0] : node.callee, node, frame).filter((v) => isFunction(v.node));
     const after = called.map((v) => this.runCalled(v.node, inPlace, node, before, frame));
@@ -159,13 +167,19 @@ class Walk {
     return inPlace ? merge(state, after) : after;
   }
 
+  // A request is judged where the object that is sent is written, not at a literal that is copied into it.
   runObject(node, state, frame) {
     const after = this.runAll(childNodesOf(node), state, frame);
-    if (!after.updates.length || node.properties.every((p) => staticPropKey(p) !== "type")) return after;
+    if (!after.updates.length || !namesRequest(node)) return after;
     const types = this.valuesOf(node, node, frame, ["type"]).map(literalOf);
-    if (types.includes(PROCESS_REQUEST)) return NOTHING;
-    if (types.length === 1 && types[0] === LOAD_REQUEST) this.meet(node, after.updates, frame);
+    if (types.includes(PROCESS_REQUEST)) return this.changeOnServer(after);
+    if (types.length === 1 && types[0] === LOAD_REQUEST && !this.copied.has(node)) this.meet(node, after.updates, frame);
     return after;
+  }
+
+  changeOnServer(state) {
+    this.cleared.push(...state.updates);
+    return { dead: false, updates: [], cleared: [...state.cleared, ...state.updates] };
   }
 
   // ---- what the update and the reload name ----
@@ -196,21 +210,14 @@ class Walk {
     return names.length === 1 && typeof names[0] === "string" ? { object: names[0], nameFrames: objects.map((o) => o.frame) } : null;
   }
 
-  // Whether a request can choose its rows itself: it has `parameters`, or a key that cannot be read.
-  mayHaveParameters(request, frame) {
-    return request.properties.some((p) => {
-      if (p.type === "SpreadElement") return true;
-      const keys = p.computed ? this.valuesOf(p.key, request, frame).map(literalOf) : [staticPropKey(p)];
-      return !keys.length || keys.some((key) => key === undefined || key === "parameters");
-    });
-  }
-
-  // The data sources a load request reloads from their first row, each with the frames that decided it.
+  // The data sources a load request reloads from their first row, each with the frames that decided it. A request that
+  // can have `parameters` chooses its rows itself.
   reloadedLists(request, frame) {
-    if (this.mayHaveParameters(request, frame)) return [];
     const read = (...path) => this.valuesOf(request, request, frame, path);
+    const isMissing = (key) => read(key).every((t) => t.kind === "missing");
+    if (!isMissing("parameters")) return [];
     const named = (terms, frames) => terms.map((t) => ({ list: literalOf(t), nameFrames: [t.frame, ...frames] }));
-    if (request.properties.some((p) => staticPropKey(p) === "refreshDataConfig")) return named(read("refreshDataConfig", "targetDataSourceNames", EACH), []);
+    if (!isMissing("refreshDataConfig")) return named(read("refreshDataConfig", "targetDataSourceNames", EACH), []);
     const loads = read("config", "loadType");
     return loads.every((t) => literalOf(t) === "reload") ? named(read("dataSourceName"), loads.map((t) => t.frame)) : [];
   }

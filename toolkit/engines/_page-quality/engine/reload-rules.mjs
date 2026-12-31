@@ -44,8 +44,7 @@ function readSource(root, source) {
   if (root.type === "BlockStatement") for (const st of root.body) visit(st, out.scope, out);
   else visit(root, out.scope, out);
   for (const change of out.changes) markChanged(change);
-  const completed = new Set(out.changes.flatMap(completedLiterals));
-  out.requests = out.requests.filter((r) => !completed.has(r.node));
+  out.copies.push(...out.changes.flatMap(completedObject));
   return out;
 }
 
@@ -89,17 +88,22 @@ function changesOf(node) {
 function copiesOf(node) {
   if (node.type === "CallExpression" && isObjectCall(node, "assign")) return node.arguments.map((source) => ({ source, completes: true }));
   if (node.type !== "ObjectExpression") return [];
-  const spreads = node.properties.filter((p) => p.type === "SpreadElement");
-  const completes = spreads.length > 1 || node.properties.some((p) => REQUEST_KEYS.has(staticPropKey(p)));
-  return spreads.map((p) => ({ source: p.argument, completes }));
+  const completes = namesRequest(node);
+  return spreadsOf(node).map((p) => ({ source: p.argument, completes }));
 }
+
+const spreadsOf = (node) => node.properties.filter((p) => p.type === "SpreadElement");
+
+// Whether an object literal says something about the request itself: it has one of its keys, or takes keys from more
+// than one object.
+export const namesRequest = (node) => spreadsOf(node).length > 1 || node.properties.some((p) => REQUEST_KEYS.has(staticPropKey(p)));
 
 // The binding a member chain starts from and the path it reads: `config.keep` is `keep` of the binding `config`.
 function targetOf({ target, scope }) {
   const path = [];
   let node = target;
   for (; node?.type === "MemberExpression"; node = node.object) path.unshift(memberKey(node));
-  return { path, binding: node?.type === "Identifier" ? lookup(node.name, scope) : null };
+  return { path, root: node, binding: node?.type === "Identifier" ? lookup(node.name, scope) : null };
 }
 
 // The binding a compared name gets its value from: a local that is read from a parameter stands for that parameter.
@@ -123,11 +127,11 @@ function markChanged(change) {
   if (change.value && !path.length) binding.literals.push(change.value);
 }
 
-// The literals a name can hold that get a key of the request after they are written.
-function completedLiterals(change) {
-  const { path, binding } = targetOf(change);
+// The object that gets a key of the request after it is written, as a copy that completes it: neither is what is sent.
+function completedObject(change) {
+  const { path, root } = targetOf(change);
   const completes = change.merged || (change.value && path.length > 0 && (path[0] === null || REQUEST_KEYS.has(path[0])));
-  return completes && binding?.assigned ? [binding.node, ...binding.literals] : [];
+  return completes ? [{ source: root, completes, scope: change.scope }] : [];
 }
 
 // A path whose value an assignment to `assigned` can change. A computed key (null) can be any key.
@@ -284,25 +288,26 @@ export const literalOf = (term) => (term.kind === "node" && term.node.type === "
 
 // ---- the rule ----
 
-// Reads the sources of a run once, for every rule that follows values through them: `{ read, modules }`.
+// Reads the sources of a run once, for every rule that follows values through them: `{ read, modules, callsOf, copied }`,
+// with the calls of a function and the object literals that are not sent as they are written.
 // `sources` are the run's page sections and modules, `{ root, deps, primaryNames, lists, place(line), moduleName?,
 // returned? }`: the module each import name is bound to, the primary data source names its pages declare, the object of
 // each list data source they show, and how a finding names a line of it.
 export function readRun(sources) {
   const read = sources.map((s) => readSource(s.root, { ...s, primary: new Set([DEFAULT_PRIMARY_SOURCE, ...s.primaryNames]) }));
-  return { read, modules: new Map(read.filter((s) => s.moduleName).map((s) => [s.moduleName, s])) };
-}
-
-// `reloads`: every load request of the run that can reload a primary data source and lose its parameters, as `{ source,
-// line, names, callers }`: the source it is written in, the primary names it can get and the calls that lead to it.
-// `unread`: the sources too long to search.
-export function recordReloads({ read, modules }) {
+  const modules = new Map(read.filter((s) => s.moduleName).map((s) => [s.moduleName, s]));
   let index = null;
   const callsOf = (fn) => {
     index ??= callIndex(read, modules);
     return index.get(fn) || [];
   };
-  const copied = copiedLiterals(read, modules, callsOf);
+  return { read, modules, callsOf, copied: copiedLiterals(read, modules, callsOf) };
+}
+
+// `reloads`: every load request of the run that can reload a primary data source and lose its parameters, as `{ source,
+// line, names, callers }`: the source it is written in, the primary names it can get and the calls that lead to it.
+// `unread`: the sources too long to search.
+export function recordReloads({ read, modules, callsOf, copied }) {
   const reloads = [];
   for (const source of read) {
     for (const request of source.requests.filter((x) => !copied.has(x.node))) {
@@ -315,15 +320,16 @@ export function recordReloads({ read, modules }) {
   return { reloads, unread: read.filter((s) => !s.scope) };
 }
 
-// The object literals that are copied into another object: directly, through a name of this or another module, or by a
-// helper that completes the request it gets.
+// The object literals that are copied into another object or completed after they are written: directly, through a name
+// of this or another module, or by a helper that completes the request it gets.
 function copiedLiterals(read, modules, callsOf) {
   const out = new Set();
   for (const { source, completes, scope } of read.flatMap((s) => s.copies)) {
-    const { binding } = targetOf({ target: source, scope });
+    const { path, binding } = targetOf({ target: source, scope });
+    const written = [...(path.length ? [] : [binding?.node]), ...(binding?.literals || [])];
     const terms = resolve(source, [], scope, modules);
     const passed = completes ? terms.filter((t) => t.kind === "param").flatMap((t) => callsOf(t.fn).flatMap((call) => argumentOf(t, call, modules))) : [];
-    for (const node of [...[...terms, ...passed].map((t) => t.node), ...(binding?.literals || [])]) out.add(node);
+    for (const node of [...[...terms, ...passed].map((t) => t.node), ...written]) out.add(node);
   }
   return out;
 }
