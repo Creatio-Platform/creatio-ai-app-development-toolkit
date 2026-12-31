@@ -79,7 +79,7 @@ export const slugKey = (key) => slugify(key);
 //   `reachability` — one per `onstand` key that is a READ: config records that live in no page body.
 //   `dashboards`   — ONE per run, when the plan moves any: `DashboardMigrationLog` is a stand table the
 //                    migration PROCESS writes, so no page read can see it and the gate has no other source.
-// An `onstand` key marked `recordedBy: "builder"` is NOT a read and gets no file. Its value is an outcome the
+// A key marked `recordedBy: "builder"` is NOT a read and gets no file. Its value is an outcome the
 // build agent observed (a card widget the converter placed); nothing on the stand answers it afterwards, so
 // sending the read-only read-back agent after it would be sending it after a value it cannot fetch. The keys are
 // still NAMED in the rendered plan, as the builder's to record — dropping them silently would trade one missing
