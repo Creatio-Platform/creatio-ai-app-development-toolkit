@@ -64,7 +64,7 @@ const FREEDOM_SAVE_BUTTON = "SaveButton";
 const CLASSIC_TEMPLATE_SAVE_BUTTON = "Button-be6148b819154a0791eaee8f1635d859";
 const CLASSIC_TEMPLATE_CLOSE_BUTTON = "Button-3a8ac667899d4aa68021a07eb1c7c49c";
 const FREEDOM_CLOSE_BUTTON = "CloseButton";
-const UNSAVED_DATA_ATTRIBUTE = "HasUnsavedData";
+export const UNSAVED_DATA_ATTRIBUTE = "HasUnsavedData";
 // The button a Classic save becomes when it never wrote the record: the template's `SaveButton` would write it.
 const COMPLETE_STEP_BUTTON = "CompleteStepButton";
 

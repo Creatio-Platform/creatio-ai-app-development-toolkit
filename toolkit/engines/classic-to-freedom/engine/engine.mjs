@@ -137,6 +137,11 @@ function launchOf(config) {
 const isFunctionNode = (n) => n?.type === "FunctionExpression" || n?.type === "ArrowFunctionExpression";
 const isCallNode = (n) => n.type === "CallExpression" || n.type === "NewExpression";
 const isMethodNode = (n) => (n.type === "Property" || n.type === "MethodDefinition") && isFunctionNode(n.value);
+// The launch a node makes (`{ names, runtime }`), null when it makes none.
+export function processLaunchAt(node) {
+  const config = isCallNode(node) ? launchConfig(node) : null;
+  return config === null ? null : launchOf(config);
+}
 // The AST nodes directly under `node`.
 const childNodes = (node) => Object.values(node).flat().filter((c) => c && typeof c.type === "string");
 // Every launch of the parsed body in source order, with the method it is in: the nearest enclosing property or method
@@ -146,8 +151,8 @@ function astLaunches(ast) {
   const stack = [{ node: ast, method: null }];
   while (stack.length) {
     const { node, method } = stack.pop();
-    const config = isCallNode(node) ? launchConfig(node) : null;
-    if (config !== null) found.push({ at: node.start, method, ...launchOf(config) });
+    const launch = processLaunchAt(node);
+    if (launch) found.push({ at: node.start, method, ...launch });
     const inner = isMethodNode(node) ? keyName(node.key) ?? method : method;
     for (const c of childNodes(node)) stack.push({ node: c, method: inner });
   }

@@ -270,6 +270,9 @@ export function runLaunchedProcessesChecks({ check, runMigration, runMigrate, re
     () => pending.launchedProcesses.unnamedFrom.length === 0, () => pending.launchedProcesses.unnamedFrom);
   check("started processes: a page that starts no process gets no section and no blocker",
     () => launchedProcessesInfo({ sources: [{ from: "page X", launch: false, names: [] }, { from: "section" }], manifest: {} }) === null);
+  const child = { from: "page MbChildPage", launch: true, names: [PROCESS], runtime: [], guards: [] };
+  const twice = info(followed(), [child, { ...child }]);
+  check("started processes: a child page two lists open is one start", () => twice.starts.length === 1, () => twice.starts);
   // A folded sub-page that starts a process is followed by the root run too: here the add-record mini page.
   const MINI = 'define("MbContractMiniPage",[],function(){return{entitySchemaName:"MbContract",methods:{mbStart:function(){ProcessModuleUtilities.executeProcess({sysProcessName:"MbMiniProcess"});}},diff:[]};});';
   const withMini = runMigration({ ...manifest(followed()), addRecordMiniPage: { schema: "MbContractMiniPage" },

@@ -39,7 +39,8 @@ export const JUDGE_FILE = "judge.json";
 // row whose value no read can produce still has a way to close.
 export const RECORDED_FILE = "recorded.json";
 // A process page's process side (process-page.mjs): `processSteps` (describe-business-process of each re-pointed
-// step) and `processStandCheck` (the buttons pressed from the process step). Neither is a page read.
+// step), `processStandCheck` (the buttons pressed from the process step) and `processStartCheck` (a process started
+// from the page's own button, process-return.mjs). None is a page read.
 export const PROCESS_FILE = "process.json";
 // The provenance field's shape (defined once, in conventions.mjs): the drop-sweep here applies the same test the
 // payload guard will. migrate.mjs imports it from here, not the reverse — this module has no dependency on that one.
@@ -372,7 +373,7 @@ function mergeSideFiles(dir, built, acc, problems) {
     if (j != null) built[key] = j;
   }
   const proc = readSideFile(dir, PROCESS_FILE, problems, "the process steps and stand check");
-  for (const key of ["processSteps", "processStandCheck", "processPagesMigrated", "openEditPage"]) if (proc?.[key] != null) built[key] = proc[key];
+  for (const key of ["processSteps", "processStandCheck", "processStartCheck", "processPagesMigrated", "openEditPage"]) if (proc?.[key] != null) built[key] = proc[key];
   mergeSourceFolders(dir, built, problems);
 }
 

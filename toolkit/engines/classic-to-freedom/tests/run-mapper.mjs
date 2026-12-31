@@ -12,6 +12,7 @@ import { runProcessCompletionChecks } from "./run-mapper-process-completion.mjs"
 import { runProcessStepsChecks } from "./run-mapper-process-steps.mjs";
 import { runOpenEditPageChecks } from "./run-mapper-open-edit-page.mjs";
 import { runLaunchedProcessesChecks } from "./run-mapper-launched-processes.mjs";
+import { runProcessReturnChecks } from "./run-mapper-process-return.mjs";
 import { runBenchmarkProcessChecks } from "./run-mapper-benchmark-processes.mjs";
 import { runQualityChecks } from "./run-mapper-quality.mjs";
 import { useRecordedSchemaLint } from "./clio-schema-recordings.mjs";
@@ -10995,6 +10996,7 @@ runProcessStepsChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_
 runProcessCompletionChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runBenchmarkProcessChecks({ check, runMigration, CLEAN_SEED, FIX });
 runLaunchedProcessesChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
+await runProcessReturnChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FIX });
 runQualityChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FIX });
 runWritesOnOpenChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runCounterOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });

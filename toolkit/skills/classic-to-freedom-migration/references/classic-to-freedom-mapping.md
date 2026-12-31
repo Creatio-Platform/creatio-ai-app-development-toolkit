@@ -377,6 +377,9 @@ button; always a **menu item in the template's existing `Actions` button**, one 
 - **List page** → the list's `Actions` button (`ActionButton` in ListPageV3), `processRunType: ForTheSelectedRecords`, `dataSourceName: PDS` (runs for the selected row(s)).
 - **Form / record page** → the form page's OWN `Actions` button in the header action area (the header action-buttons container the template provides, e.g. `ActionButtonsContainer` in `PageWithTabsFreedomTemplate` — mirror the list-page Actions pattern, do NOT invent a new button and do NOT drop a bare button in the content). **Place it at the END of that container, next to the `CloseButton`** (last position — the standard spot for record actions), not first/mid-container. Run for the CURRENT record: pass `$Id` (`processRunType` = the current record, not `ForTheSelectedRecords`). If the template exposes no Actions menu on the form, that gap is a manual decision to raise, not a reason to place a loose button.
 
+A process that opens a page of its own leaves the page behind it stale: reload it on return and read the values the start
+checks from the database (`./process-page.md` → *Returning from the process page*).
+
 None connected on a surface ⇒ nothing on that surface. None connected anywhere ⇒ drop the button entirely.
 
 ### Section dashboards (7x analytics → the Freedom list page)

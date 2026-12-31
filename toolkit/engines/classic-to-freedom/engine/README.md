@@ -724,7 +724,11 @@ header, measured
 inside the container; a container-less payload is judged page-wide and says so) and the `cardnative` row (template control element names, each of the kind that control is: a reload is an
 action carrier, a tag control is a `crt.TagSelect`; ViewOptions, which the plan builds nothing for, is not in it).
 The standard `Card action — Print` / `— Process` / `— RunProcess` rows close on a built element whose `clicked.request`
-is `crt.PrintablesRequest` / `crt.RunBusinessProcessRequest`, never on any `crt.Button`. A `[module-dep]` row is
+is `crt.PrintablesRequest` / `crt.RunBusinessProcessRequest`, never on any `crt.Button`. A page that starts a process with
+a page of its own (`launchedProcesses`) also carries the `[process start]` rows of `process-return.mjs`, on its own page key: a
+`crt.HandleViewModelResumeRequest` handler that sends `crt.LoadDataRequest` and, on a record page, reads `HasUnsavedData`, a database read of the values the Classic
+start code checks (`start-guards.mjs`) on every way the start can be reached (`start-paths.mjs`), and the stand check `process.json` records as `processStartCheck`; the first two are
+⚠ when the code does not show them, the last one is ❌ when the record says the page stayed stale. A `[module-dep]` row is
 informational (`info`, ℹ noted). The ungated `List page →` identity row is dropped when the gated `List template →`
 row exists.
 

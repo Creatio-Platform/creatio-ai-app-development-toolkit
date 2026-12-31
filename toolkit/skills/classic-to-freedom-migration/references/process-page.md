@@ -289,3 +289,94 @@ that page, planned with the process-page profile above) or `"keep-classic"`. Unt
 `[process user task]` row reads ⚠ *decide with the user*. A page to migrate keeps the row open until its own run is
 done and `<migration-folder>/process.json` records it as `"processPagesMigrated": [{ "page": "<Classic page>",
 "freedomPage": "<Freedom page>" }]`.
+
+### Returning from the process page
+
+The process page opens over the page that started it. When the user completes or closes it, the platform shows the
+kept page again and sends `crt.HandleViewModelResumeRequest`, but it does not read the data. The page still shows the
+values from before the process, so a check on `$context` lets an approved contract be approved again. A reload
+right after `crt.RunBusinessProcessRequest` does not help: that request returns when the process page opens, not when
+it is closed. So every page that starts a process with a user-task page does the following:
+
+1. **Check the record's state, save only unsaved edits, read, then start.**
+   - When the plan names a check for a new record (`isNewMode()`), make it first: `PrimaryModelMode` is `create` or `copy`
+     until the record is saved. Do not use `CardState`: it can stay `add` after a save made for a new detail row.
+   - On a record page send `crt.SaveRecordRequest` with `preventCardClose: true` only when `HasUnsavedData` is true (it is for a
+     new record too), and stop when it does not return `true`. The save checks the edit rights and every required field, so without this condition a
+     read-only user could not start the process on a record nobody changed.
+   - Load the values the Classic start code checks (the plan names them) by the record's id, and refuse on the loaded value,
+     not on the page's.
+
+   **The save is a difference from a Classic start that does not save.** Classic checks the values on the page, starts
+   the process on the saved record and leaves the edits unsaved. Here the check reads the database, so the edits are written first,
+   without a question. They stay written when the start is refused, and edits that cannot be saved stop the start. Tell the user in the
+   plan. If they want no save, leave it out: the edits stay on the page, and the check and the process see only saved values.
+2. **Set a page attribute before the request and keep it.** It says that this page started a process. The user may close
+   the process page and complete the step later, and a process may open several pages, so every return after a start reloads.
+   The request does not throw when the start fails: the answer is empty or has no `success`. The attribute may stay set
+   then, because the next return only reads the data once more.
+3. **Reload in a `crt.HandleViewModelResumeRequest` handler, only when `HasUnsavedData` is false.** Call `next` first: the
+   platform may hold a load while the page is still paused. The request comes on the first open and after every other page
+   too, and a reload drops edits that are not saved. With unsaved edits the page keeps them, and the old values, until the
+   first return after they are saved; a start is still safe, because it reads the database.
+
+```js
+// the start, in the page's client module
+async function startApproval(request) {
+	const {$context} = request;
+	const scopes = [...request.scopes];
+	const chain = sdk.HandlerChainService.instance;
+	if (["create", "copy"].includes(await $context.PrimaryModelMode)) { /* show the Classic message */ return; }
+	if (await $context.HasUnsavedData) {
+		const saved = await chain.process({type: "crt.SaveRecordRequest", preventCardClose: true, $context, scopes});
+		if (!saved) { return; }
+	}
+	const model = await sdk.Model.create("MbContract");
+	const [record] = await model.load({
+		attributes: ["MbApproved"],
+		parameters: [{type: sdk.ModelParameterType.PrimaryColumnValue, value: await $context.Id}]
+	});
+	if (!record || record.MbApproved) { /* show the Classic message */ return; }
+	await $context.set("UsrProcessStarted", true);
+	await chain.process({
+		type: "crt.RunBusinessProcessRequest", processName: "MbApproveContractProcess",
+		recordIdProcessParameterName: "ContractId", $context, scopes
+	});
+}
+
+// in the handler of crt.HandleViewModelResumeRequest
+await next?.handle(request);
+const {$context} = request;
+if ((await $context.UsrProcessStarted) && !(await $context.HasUnsavedData)) {
+	await sdk.HandlerChainService.instance.process({
+		type: "crt.LoadDataRequest", refreshDataConfig: {mode: "RefreshAll"}, $context, scopes: [...request.scopes]
+	});
+}
+```
+
+A button that sends `crt.RunBusinessProcessRequest` from the view config keeps the steps of the start in the page's own handler
+of that request, before `next`. `saveAtProcessStart: true` does not replace the save: it runs after the database read, and also when nothing was changed. A list
+page has no record to save. Never reload the browser page.
+
+The page behind the process page reads a changed row by itself after an `sdk.Model` write and, when the object has live
+data update, after a save on the server. A list that is reloaded while such a read runs can lose rows. So in the process page
+`await` every write before the button completes the step, send no second load of the same data, and leave a list whose object
+has live data update out of the reload: `refreshDataConfig: {mode: "RefreshAll", excludedDataSourceNames: ["<its data source>"]}`.
+
+**The stand check goes through the button.** Opening the process step directly does not show a stale page. On a test
+record (ask the user first: the process changes it), press the button, complete every page the process opens, look at the page behind it
+without reloading, and press the button again. Record it in `<migration-folder>/process.json`:
+
+```json
+"processStartCheck": [{ "page": "main", "process": "MbApproveContractProcess", "button": "StartApprovalButton",
+                        "outcome": "completed", "pageData": "updated", "secondStart": "refused" }]
+```
+
+`page` is the page key (`main` when left out), `button` the name of the page element you pressed, `pageData` is `updated` or `stale`, `secondStart` is `refused`, `started`, or
+`not applicable` when completing the process does not change what Classic checks.
+
+| Row | ✅ when |
+| --- | --- |
+| `[process start] the page reads its data again …` | a `crt.HandleViewModelResumeRequest` handler sends `crt.LoadDataRequest`, itself or through the page's modules, and on a record page reads `HasUnsavedData` (setting it does not count) |
+| `[process start] the start reads … from the database …` | the start cannot be reached without a finished database read that names each value Classic checks in the `attributes` of the load (or in the query), as a string or a constant of a client module; a read after the request, not awaited, or one that a branch, `&&`, `\|\|` or `??` can skip on a way to the start does not count. A named value that is page state (`IsBusy`) is no column: record the object's `entityColumns` and re-run `--plan`, and the row drops it |
+| `[process start] stand check …` | the record names the button, says completed, `updated`, and `refused` when Classic checks a value; `stale` or `started` is ❌ |

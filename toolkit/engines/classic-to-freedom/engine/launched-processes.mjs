@@ -11,6 +11,7 @@
 // `describe-business-process` returned in `manifest.launchedProcesses`.
 
 import { isStr, plainObject, code, MISSING, VERIFY, DONE } from "./process-page.mjs";
+import { processReturnPlanLines } from "./process-return.mjs";
 
 export const LAUNCHED_DECISION = Object.freeze({ MIGRATE: "migrate", KEEP_CLASSIC: "keep-classic", PENDING: "pending" });
 const DECIDED = new Set([LAUNCHED_DECISION.MIGRATE, LAUNCHED_DECISION.KEEP_CLASSIC]);
@@ -80,22 +81,26 @@ function followIssues(p) {
   return p.userTasks.filter((t) => !t.page || !t.ui)
     .map((t) => `launchedProcesses entry ${JSON.stringify(p.name)}: a user task ${JSON.stringify(t.element || "?")} names no ${t.page ? "`ui` (classic | freedom)" : "page"}`);
 }
-// The runtime starts no recorded process or reason accounts for. Each is matched by its own start: any recorded
-// process whose `startedFrom` names it — one the code also starts by name included — or a reason keyed by it. An entry
-// the code does not start by name and that names no start, or a plain-text reason, counts only when there is a single
-// runtime start to match.
-function openRuntimeStarts(unnamedFrom, recorded, extra) {
+// The recorded processes that account for the runtime start `from`: those whose `startedFrom` names it, one the code
+// also starts by name included. A process that names no start and that the code does not start by name counts only when
+// there is a single runtime start to match.
+function processesStartedAt(from, { recorded, launched, unnamedFrom }) {
   const single = unnamedFrom.length === 1;
-  const ev = recorded.evidence;
-  const unattributed = single && extra.some((p) => !p.startedFrom.length);
-  return unnamedFrom.filter((from) => !unattributed && !recorded.processes.some((p) => p.startedFrom.includes(from))
-    && !(ev?.byStart[from] || (ev?.text && single)));
+  return recorded.processes.filter((p) => p.startedFrom.includes(from) || (single && !p.startedFrom.length && !launched.has(p.name)));
 }
-function issuesOf(launched, unnamedFrom, recorded, extra) {
+// The runtime starts no recorded process or reason accounts for. A reason is keyed by the start, or plain text when
+// there is a single runtime start to match.
+function openRuntimeStarts(run) {
+  const { recorded: { evidence }, unnamedFrom } = run;
+  return unnamedFrom.filter((from) => !processesStartedAt(from, run).length
+    && !(evidence?.byStart[from] || (evidence?.text && unnamedFrom.length === 1)));
+}
+function issuesOf(run) {
+  const { launched, recorded } = run;
   if (!recorded.resolved) return [unresolvedIssue([...launched.keys()])];
   const names = new Set(recorded.processes.map((p) => p.name));
   const missing = [...launched].filter(([name]) => !names.has(name)).map(([name, from]) => unfollowedIssue(name, from));
-  const open = openRuntimeStarts(unnamedFrom, recorded, extra);
+  const open = openRuntimeStarts(run);
   const unnamed = open.length ? [runtimeIssue(open)] : [];
   return [...missing, ...unnamed, ...recorded.processes.flatMap(followIssues)];
 }
@@ -114,13 +119,43 @@ function runtimeSiteIds({ from, launch, names, runtime }) {
   }
   return launch && (!names.length || runtime.length) ? [from] : [];
 }
+// A process not followed yet, or one whose pages are a recorded boundary, may open a page; one recorded with an empty
+// `userTasks` opens none.
+const opensPage = (p) => !p?.userTasks || p.userTasks.length > 0;
+const checksOf = (guards) => ({ attributes: [...new Set(guards.flatMap((g) => g.attributes))], modes: [...new Set(guards.flatMap((g) => g.modes))] });
+// The guards of each runtime launch site of one page, in the order of `runtimeSiteIds`. Sites of the same method are
+// paired from the last one back: the guards also cover the base schema, which `runtime` leaves out and which comes first.
+function guardsBySite({ runtime, guards }, sites) {
+  const atRuntime = guards.filter((g) => g.runtime);
+  if (runtime.length <= 1) return sites.map(() => atRuntime);
+  return runtime.map((site, i) => {
+    const later = runtime.slice(i + 1).filter((s) => s === site).length;
+    return atRuntime.filter((g) => g.site === site).slice(0, later ? -later : undefined).slice(-1);
+  });
+}
+// The processes of one page that open a page of their own, each with the values the code checks before the start
+// (start-guards.mjs): `[{ name, attributes, modes, columnsUnknown }]`. `name` is null for a runtime start no recorded process
+// accounts for; `columnsUnknown` says the run has no list of the object's columns, so a value may be page state.
+function returningProcesses(fact, byName, run) {
+  const { names, guards, columnsUnknown } = fact;
+  const sites = runtimeSiteIds(fact);
+  const siteGuards = guardsBySite(fact, sites);
+  const bySite = sites.map((from) => processesStartedAt(from, run));
+  const guardsWhere = (test) => siteGuards.filter((_g, i) => test(bySite[i])).flat();
+  const started = [...new Set([...names, ...bySite.flat().map((p) => p.name)])].filter((name) => opensPage(byName.get(name)))
+    .map((name) => ({ name, ...checksOf([...guards.filter((g) => g.names.includes(name)), ...guardsWhere((found) => found.some((p) => p.name === name))]) }));
+  const unnamed = bySite.every((found) => found.length) ? [] : [{ name: null, ...checksOf(guardsWhere((found) => !found.length)) }];
+  return [...started, ...unnamed].map((p) => ({ ...p, columnsUnknown }));
+}
+// A child page two lists open is folded once per list and reports the same starts each time.
+const distinctPages = (sources) => [...new Map(sources.map((s) => [JSON.stringify(s), s])).values()];
 // The started processes, their user-task pages and the plan's open questions — or null when the code starts none.
-// `sources`: `[{ from, launch, names, runtime }]`, one per page the run covers (the page, its section, its folded
-// sub-pages); `runtime` lists the page's launch calls that name no process, one site each (`method <name>`). A page
+// `sources`: `[{ from, launch, names, runtime, guards }]`, one per page the run covers (the page, its section, its
+// folded sub-pages); `guards` holds the values checked before a start (start-guards.mjs); `runtime` lists the page's launch calls that name no process, one site each (`method <name>`). A page
 // starts a process named at runtime when one of its calls does, or when it launches and names none: a named start on
 // the same page never hides it, and each runtime site is its own open item.
 export function launchedProcessesInfo({ sources, manifest }) {
-  const facts = sources.map((s) => ({ from: s.from, launch: !!s.launch, names: s.names || [], runtime: Array.isArray(s.runtime) ? s.runtime : [] }));
+  const facts = distinctPages(sources).map((s) => ({ from: s.from, launch: !!s.launch, names: s.names || [], runtime: Array.isArray(s.runtime) ? s.runtime : [], guards: s.guards || [], columnsUnknown: !!s.columnsUnknown }));
   const launched = launchedOf(facts);
   const unnamedFrom = facts.flatMap(runtimeSiteIds);
   if (!launched.size && !unnamedFrom.length) return null;
@@ -131,7 +166,9 @@ export function launchedProcessesInfo({ sources, manifest }) {
     ...[...launched].map(([name, from]) => ({ ...(byName.get(name) || { name, unfollowed: true }), from })),
     ...extra.map((p) => ({ ...p, from: [] })),
   ];
-  return { evidence: recorded.evidence, unnamedFrom, processes, issues: issuesOf(launched, unnamedFrom, recorded, extra) };
+  const run = { launched, unnamedFrom, recorded };
+  const starts = facts.map((f) => ({ from: f.from, processes: returningProcesses(f, byName, run) })).filter((s) => s.processes.length);
+  return { evidence: recorded.evidence, unnamedFrom, processes, starts, issues: issuesOf(run) };
 }
 
 // The Classic user-task pages the plan decides on.
@@ -170,7 +207,7 @@ export function launchedProcessesPlanLines(info, esc) {
     "| Process | Step | User-task page | UI | Decision |",
     "| --- | --- | --- | --- | --- |",
     ...info.processes.flatMap((p) => processLines(p, esc)),
-    ""];
+    "", ...processReturnPlanLines(info.starts, esc)];
 }
 
 // The processes the code starts, as the `Connected processes` signal line names them: `ProcessInModules` lists the

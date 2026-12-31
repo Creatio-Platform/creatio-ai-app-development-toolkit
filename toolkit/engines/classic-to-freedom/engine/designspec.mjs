@@ -38,6 +38,7 @@ import { previewPagePlanLines, previewPageRows } from "./preview-page.mjs";
 import { BLOCK_ROWS_RULE, CONTENT_ROWS, holdsBlocks, stretchedBlocks } from "./block-sizing.mjs";
 import { OPEN_EDIT_VK_RESOLVERS, declinesObject, openEditPagePlanLines, openEditPageRows, openEditSaveRows, openEditOtherTypeRows, openEditTypeRows, opensSharedDefault } from "./open-edit-page.mjs";
 import { LAUNCHED_VK_RESOLVERS, launchedProcessNames, launchedProcessesPlanLines, launchedProcessesRows } from "./launched-processes.mjs";
+import { PROCESS_RETURN_VK_RESOLVERS, processReturnRows } from "./process-return.mjs";
 import { IDENT, calledIn, codeOnly, reEsc } from "../../_page-quality/engine/sourcetext.mjs";
 import { moduleCallsIn, walkModuleCalls } from "../../_page-quality/engine/modulewalk.mjs";
 
@@ -4220,6 +4221,18 @@ function openEditPageGroups(info, typed, pageKey, ctx) {
   const placed = [...forms].flatMap(typeRows).map((r) => r.vk.recordType);
   return [...openEditObjectGroups(info, pageKey, ctx, placed), ...(save.length ? [...forms].map((key) => pageGroup(key, title, [...save.map((r) => ({ ...r })), ...typeRows(key)], ctx)) : [])];
 }
+// The processes the pages of the run start: the user-task pages they open, on the root form page, and what each page
+// that starts one owes when the user comes back to it (process-return.mjs), on that page's own key.
+const STARTED_TITLE = "Processes this page starts";
+function returnRows(result, from, options) {
+  const processes = (result.launchedProcesses?.starts || []).filter((s) => s.from === from).flatMap((s) => s.processes);
+  return processes.length ? processReturnRows(processes, esc, options) : [];
+}
+function startedProcessGroups(result, ctx) {
+  return pageTree(result).filter((p) => p.pageKey).map(({ pageKey, node }) => pageGroup(pageKey, STARTED_TITLE,
+    [...(node === result ? launchedProcessesRows(result.launchedProcesses, esc) : []), ...returnRows(result, node.processStarts?.[0]?.from)], ctx))
+    .filter((g) => g.rows.length);
+}
 // What the run owes. An object whose process steps the user refused to change owes one row: that it stays as it is.
 export function checklistGroups(result, opts = {}) {
   if (!declinesObject(result.openEditPage)) return plannedGroups(result, opts);
@@ -4242,9 +4255,11 @@ export function plannedGroups(result, opts = {}) {
   // A process page's buttons, its way out, the steps that open it and the stand check (process-page.mjs).
   if (isMain) G("Process page", processPageRows(result.processPage, esc));
   // The Classic user-task pages of the processes the page starts (launched-processes.mjs).
-  if (isMain) G("Processes this page starts", launchedProcessesRows(result.launchedProcesses, esc));
+  if (isMain) groups.push(...startedProcessGroups(result, ctx));
   if (isMain) groups.push(...openEditPageGroups(result.openEditPage, typed, pageKey, ctx));
   const { listConfirmOnMain, sectionLogicKey } = emitListPageGroups(groups, G, pageKey, isMain, pm, result, ctx);
+  const listStartRows = isMain && groups.some((g) => g.pageKey === LIST_PAGE_KEY) ? returnRows(result, "section", { list: true }) : [];
+  if (listStartRows.length) groups.push(pageGroup(LIST_PAGE_KEY, STARTED_TITLE, listStartRows, ctx));
   // Form — Layout (top-level tab/region placement) + Coverage (machine-verifiable counts/components) — see helpers.
   const regionOf = regionResolver(cs.viewConfigDiff || [], cs.resources || {});
   G("Form — Layout (by tab/region)", buildLayoutGroupRows(cs, regionOf));
@@ -4922,6 +4937,26 @@ function resolveRequestCardActionVk(vk, ctx) {
   const why = relay.text ? ` (${relay.text})` : "";
   return ["⚠ verify", `no built element fires \`${esc(vk.request)}\`${why} — wire the action to that request, or confirm it is built`, "unverified"];
 }
+// One parse of the page's handlers, shared by every row of the page that reads them.
+function handlerEntries(ctx) {
+  if (ctx._handlerEntries === undefined) ctx._handlerEntries = handlerEntriesByRequest(ctx.handlersSrc);
+  return ctx._handlerEntries;
+}
+// The source of the handler `bodies` and of every module function their calls reach, comments blanked, and the modules
+// reached whose source is not filed.
+function reachedSources(bodies, ctx) {
+  const sources = bodies.map(withoutComments);
+  const starts = bodies.flatMap((b) => moduleCallsIn(codeOnly(b), ctx.aliases));
+  const { missing } = walkModuleCalls(ctx, starts, (_m, _fn, found) => {
+    sources.push(...(found || []));
+    return false;
+  });
+  return { sources, missing };
+}
+// The elements of the built view config whose click sends `request`, each with its `clicked` configuration as JSON.
+const firingElements = (ctx, request) => configView(ctx).components.filter(({ node }) => !isRemove(node) && listedRequests(node).includes(request))
+  .map(({ name, node }) => ({ name, clicked: JSON.stringify(node.clicked ?? node.values?.clicked) }));
+const hasElement = (ctx, name) => configView(ctx).components.some((c) => c.name === name && !isRemove(c.node));
 // A request fired one step removed: a built element fires a custom page request, and that request's handler sends the
 // platform request — itself, or through a module the page imports in its `define()` deps, followed through the
 // modules THAT module imports, whose sources the payload carries (`--built.modules`). Only the module functions the
@@ -4929,14 +4964,13 @@ function resolveRequestCardActionVk(vk, ctx) {
 // from some other function does not close the row. `text` on a miss names a module on the way whose source is not in
 // the payload, so the reader knows what to add.
 function relayedRequest(request, ctx) {
-  // One parse of the page's handlers, shared by every card-action row of the page.
-  if (ctx._handlerEntries === undefined) ctx._handlerEntries = handlerEntriesByRequest(ctx.handlersSrc);
+  const entries = handlerEntries(ctx);
   const hits = ctx.ops.filter((o) => !isRemove(o)).flatMap((o) => {
     const fired = opRequest(o);
     // A platform request (`crt.SaveRecordRequest` on the template's Save button) is the platform's own action; a page
     // handler of it is a hook around that action, not the dispatcher of this one, so it is never relayed.
     if (!fired || fired === request || fired.startsWith(PLATFORM_REQUEST_PREFIX)) return [];
-    return (ctx._handlerEntries?.get(fired) || []).map((body) => ({ ...relayFromHandler(body, request, ctx), via: `\`${esc(o.name)}\` fires \`${esc(fired)}\`, whose handler ` }));
+    return (entries?.get(fired) || []).map((body) => ({ ...relayFromHandler(body, request, ctx), via: `\`${esc(o.name)}\` fires \`${esc(fired)}\`, whose handler ` }));
   });
   const hit = hits.find((h) => h.ok);
   return hit ? { ok: true, text: hit.via + hit.text } : { ok: false, text: hits.find((h) => h.text)?.text || "" };
@@ -6789,7 +6823,8 @@ const VK_BY_TYPE = new Map([["detailfilter", (vk, ctx) => resolveQuickFilterVk(v
   ["handler", resolveHandlerVk], ["pagecode", resolvePageCodeVk], ["vmattr", resolveVmAttrVk], ["layout", resolveLayoutVk], ["cardnative", resolveCardNativeVk],
   ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["inheritedcondition", resolveInheritedConditionVk], ["quality", resolveQualityVk], ["servercode", resolveServerCodeVk], ["blockheight", resolveBlockHeightVk],
   ["unrouted", resolveUnroutedVk], ["premise", resolvePremiseVk], ["adjustment", resolveAdjustmentVk],
-  ...[...PROCESS_VK_RESOLVERS, ...LAUNCHED_VK_RESOLVERS, ...OPEN_EDIT_VK_RESOLVERS].map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc, opRequest, sendsRequestList, pageCode })])]);
+  ...[...PROCESS_VK_RESOLVERS, ...LAUNCHED_VK_RESOLVERS, ...OPEN_EDIT_VK_RESOLVERS].map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc, opRequest, sendsRequestList, pageCode })]),
+  ...PROCESS_RETURN_VK_RESOLVERS.map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc, reEsc, typeSent, handlerEntries, reachedSources, firingElements, hasElement, unfiledModuleText })])]);
 export function resolveVk(vk, ctx) {
   if (!vk) return ["☐ confirm on-stand", "not derivable from get-page — confirm (render / on-stand query)", "skip"];
   if (VK_LIST.has(vk.type)) return vk.type === "listcolumns" ? resolveListColumnsVk(vk, ctx) : resolveQuickFilterVk(vk, ctx, "list");
