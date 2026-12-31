@@ -14,6 +14,7 @@ every builder reads whole, keep the request-hook recipe in the reference the bui
 up, and keep that reference handed to every task kind that builds or repairs a page.
 """
 
+import json
 import re
 import shutil
 import subprocess
@@ -319,6 +320,77 @@ class CheapEvidenceReferenceTests(unittest.TestCase):
     def test_no_row_hands_the_reference_as_a_brief(self):
         briefs = [name for name, (cell, _) in dispatch_rows().items() if "freedom-ui-browser-check.md" in cell]
         self.assertFalse(briefs, f"handed as a brief to read whole: {briefs}")
+
+
+# A page as the platform nests it: grids whose cells are plain wrappers, blocks behind a shadow root. A node is
+# [tag, element name or None, top, bottom, children]; a tag ending in `#` keeps its children in a shadow root.
+LAYOUT_PROBE = r"""
+const [script, page] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+function el([tag, name, top, bottom, kids]) {
+  const inner = (kids || []).map(el);
+  const shadow = tag.endsWith('#');
+  return { tagName: tag.replace('#', '').toUpperCase(), children: shadow ? [] : inner,
+    shadowRoot: shadow ? { children: inner } : null, textContent: '',
+    getAttribute: (a) => (a === 'element-name' ? name : null),
+    getBoundingClientRect: () => ({ top, bottom, height: bottom - top }) };
+}
+const document = { documentElement: el(page) };
+process.stdout.write(eval(script));
+"""
+
+
+def layout_block(name, top, bottom, content_bottom):
+    """A cell from `top` to `bottom` holding a named block whose last field ends at `content_bottom`."""
+    field = ["input", None, top + 24, content_bottom, []]
+    return ["div", None, top, bottom, [["crt-grid#", name, top, bottom, [field]]]]
+
+
+@unittest.skipIf(shutil.which("node") is None, "node is not on PATH")
+class BlockHeightScriptTests(unittest.TestCase):
+    """The script names a block higher than its fields, and only such a block."""
+
+    def setUp(self):
+        self.text = section(read(BROWSER_CHECK), "## Measure the block heights", "\n## ")
+        self.script = re.search(r"```js\n(.*?)```", self.text, re.S).group(1)
+
+    def answer(self, *cells):
+        page = ["html", None, 0, 900, [["crt-flex", None, 0, 900, [["crt-grid", "CardContentWrapper", 0, 830, list(cells)]]]]]
+        result = subprocess.run(["node", "-e", LAYOUT_PROBE], input=json.dumps([self.script, page]),
+                                capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_blocks_stretched_to_equal_rows_are_named_with_their_empty_height(self):
+        answer = self.answer(layout_block("Top", 0, 271, 108), layout_block("Header", 279, 550, 387),
+                             layout_block("Tabs", 558, 830, 830))
+        self.assertEqual(answer, "STRETCHED: Top 271px, 163px of it empty; Header 271px, 163px of it empty")
+
+    def test_blocks_as_high_as_their_fields_are_not_named(self):
+        answer = self.answer(layout_block("Top", 0, 132, 108), layout_block("Header", 140, 272, 248),
+                             layout_block("Tabs", 280, 540, 540))
+        self.assertEqual(answer, "2 blocks, none stretched")
+
+    def test_the_last_block_may_take_the_rest_of_the_window(self):
+        answer = self.answer(layout_block("Top", 0, 132, 108), layout_block("Tabs", 140, 830, 300))
+        self.assertEqual(answer, "1 blocks, none stretched")
+
+    def test_a_block_as_high_as_a_taller_neighbour_is_not_stretched(self):
+        answer = self.answer(layout_block("Short", 0, 300, 80), layout_block("Tall", 0, 300, 276),
+                             layout_block("Tabs", 308, 830, 830))
+        self.assertEqual(answer, "2 blocks, none stretched")
+
+    def test_a_page_with_no_block_above_another_is_not_a_pass(self):
+        self.assertIn("nothing measured", self.answer(layout_block("Only", 0, 830, 108)))
+        self.assertIn("`nothing measured`** is not a pass", self.text)
+
+    def test_a_run_that_cannot_measure_says_the_layout_was_not_checked(self):
+        for text in (flat(self.text), flat(read(EXECUTION))):
+            self.assertIn("`Layout check: not checked — ", text)
+            self.assertIn("`Layout check: measured — ", text)
+        self.assertIn("`page-smoke` reports fields and buttons, not sizes", flat(self.text))
+
+    def test_the_brief_points_at_the_section(self):
+        self.assertIn("`freedom-ui-browser-check.md` → *Measure the block heights*", flat(read(EXECUTION)))
 
 
 class BrowserQuestionTests(unittest.TestCase):
