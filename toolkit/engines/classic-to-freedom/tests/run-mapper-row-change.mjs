@@ -5,10 +5,40 @@
 // Imported and run by `run-mapper.mjs`, which hands it its `check`.
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { rowChangesOf } from "../engine/row-change.mjs";
 import { handlerEntriesByRequest } from "../../_page-quality/engine/bundle.mjs";
 
-export function runRowChangeChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FIX }) {
+const TRIED_PAGE = "UsrRowChange_FormPage";
+// Runs the handlers of the page tried on a stand the way the platform does: they carry the page's scope, so only a
+// request sent with that scope reaches them. The answer is a function: a request → the totals the page wrote.
+function triedPageRunner(source, rowsOfRecord) {
+  const written = [];
+  let handlers = [];
+  const process = async (request) => {
+    const chain = handlers.filter((h) => h.request === request.type && request.scopes?.includes(TRIED_PAGE));
+    const from = (i) => (chain[i] ? { handle: (r) => chain[i].handler(r, from(i + 1)) } : { handle: async () => true });
+    return from(0).handle(request);
+  };
+  class FilterGroup {
+    addSchemaColumnFilterWithParameter() {}
+    addSchemaColumnInFilterWithParameters(_type, _column, ids) { this.ids = ids; }
+  }
+  const load = async ({ parameters }) => {
+    const { ids } = parameters[0].value;
+    return ids ? rowsOfRecord.filter((r) => ids.includes(r.Id)) : [{ ...rowsOfRecord[0], Total: 30 }];
+  };
+  const sdk = { FilterGroup, ComparisonType: {}, AggregationFunction: {}, ModelParameterType: {}, HandlerChainService: { instance: { process } },
+    Model: { create: async () => ({ load, update: async (values) => { written.push(...Object.keys(values)); } }) } };
+  vm.runInNewContext(source, { window: {}, define: (_name, _deps, page) => { handlers = page(sdk).handlers; } });
+  return async (request, context = {}) => {
+    written.length = 0;
+    await process({ scopes: [TRIED_PAGE], ...request, $context: { Id: "parent", set: async () => {}, ...context } });
+    return written.join(" ");
+  };
+}
+
+export async function runRowChangeChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FIX }) {
   const BENCH = path.join(FIX, "..", "benchmark-workspace", "packages", "MbMigrationBench", "Schemas");
   const classic = (name) => ({ pkg: "MbMigrationBench", body: fs.readFileSync(path.join(BENCH, name, `${name}.js`), "utf8") });
   const DETAILS = ["MbContractItemDetail", "MbContractPaymentDetail"];
@@ -113,11 +143,29 @@ export function runRowChangeChecks({ check, runMigration, renderVerify, checklis
 
   // ---- the page tried on a stand ----
   const tried = path.join(FIX, "row-change-browser");
-  const triedHandlers = /SCHEMA_HANDLERS\*\/(\[[\s\S]*\])\/\*\*SCHEMA_HANDLERS/.exec(fs.readFileSync(path.join(tried, "page.js"), "utf8"))[1].replaceAll("ItemsDS", SOURCE);
+  const triedSource = fs.readFileSync(path.join(tried, "page.js"), "utf8");
+  const triedHandlers = /SCHEMA_HANDLERS\*\/(\[[\s\S]*\])\/\*\*SCHEMA_HANDLERS/.exec(triedSource)[1].replaceAll("ItemsDS", SOURCE);
   const triedPage = (...requests) => withLists({ ...recorded, handlers: `[${[...handlerEntriesByRequest(triedHandlers)].filter(([request]) => requests.includes(request)).flatMap(([, entries]) => entries).join(", ")}]` },
     grid("Items", true));
   holds("the handlers that kept the total right on a stand close it", row(HANDLER, triedPage("crt.HandleModelEventRequest", ...Object.keys(EDITS)), {}), CLOSED);
   holds("the handlers that lost changes on a stand leave it open", row(HANDLER, triedPage("crt.LoadDataRequest", "crt.HandleViewModelAttributeChangeRequest"), {}), OPEN, "crt.HandleModelEventRequest");
+  const written = triedPageRunner(triedSource, [{ Id: "own", UsrTotal: 30 }]);
+  const writes = async (title, request, expected, context) => reads(`the tried page: ${title}`, await written(request, context), expected);
+  const rowEvent = (type, id, modelName = "ItemsDS") => ({ type: "crt.HandleModelEventRequest", modelName,
+    modelEvent: { type, modelId: "not the row's Id", payload: { primaryAttributesValues: [[{ name: "Id", value: id }]] } } });
+  const listRead = (loadType, more) => ({ type: "crt.LoadDataRequest", dataSourceName: "ItemsDS", config: { loadType }, ...more });
+  await writes("a reload of the list sent with the page's scope recalculates its total", listRead("reload"), "UsrAmountReload");
+  await writes("the read of a changed row the platform sends without a scope never reaches the page", listRead("load", { scopes: undefined }), "");
+  await writes("the reload the platform sends without a scope never reaches the page", listRead("reload", { scopes: undefined }), "");
+  await writes("the event of a changed row recalculates", rowEvent("update", "own"), "UsrAmount");
+  await writes("the event of a row added to the record recalculates", rowEvent("create", "own"), "UsrAmount");
+  await writes("the event of a row added to another parent does not", rowEvent("create", "other"), "");
+  await writes("the event of the page's own record does not", rowEvent("update", "parent", "PDS"), "");
+  await writes("a delete with the list's toolbar recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS" }, "UsrAmount");
+  await writes("a save of the rows edited in the list recalculates", { type: "crt.SaveRecordsRequest", itemsAttributeName: "Items" }, "UsrAmount");
+  const savePage = (title, unsaved, expected) => writes(title, { type: "crt.SaveRecordRequest" }, expected, { Items: [{ HasUnsavedData: Promise.resolve(unsaved) }] });
+  await savePage("a page save with a row edited in the list recalculates", true, "UsrAmount");
+  await savePage("a page save without one does not", false, "");
   const { trials } = JSON.parse(fs.readFileSync(path.join(tried, "trials.json"), "utf8"));
   const changed = trials.filter((t) => t.before !== t.after);
   check("row change: the recorded trials show the event with its three requests right, and the reload of the list wrong, for every change",

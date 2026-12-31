@@ -1,8 +1,8 @@
 // The browser test of this folder: run it in the console of an open Creatio shell with the three pages of this folder
 // saved. Each trial opens the parent record, makes ONE change of a row as the first action, and compares the total on
 // the page and in the database with the sum of the rows, at once and after the parent is opened again. The actions of
-// `BY_HAND` wait for you to make the change the console names. "Unrelated" sorts the list and adds a row to another
-// parent: no total may change. Each trial keeps the page's log of events and recalculations. Keep the tab in front: a
+// `BY_HAND` wait for you to make the change the console names. "Unrelated" adds a row to another parent: no
+// total may change. Each trial keeps the page's log of events and recalculations. Keep the tab in front: a
 // hidden tab slows its timers down.
 (async (parentId, rounds = 3, actions = ["OwnPage", "MiniPage", "Add", "Delete", "DeleteInToolbar", "DeleteInRowMenu", "InListSaveAll", "InListPageSave", "Unrelated"], otherParentId = "7d1f7a52-0c1e-4b8e-9a51-000000000002") => {
   const WAYS = { UsrAmount: "event of the row", UsrAmountReload: "reload of the list", UsrAmountCompare: "comparison with the remembered list" };
@@ -62,7 +62,6 @@
     async Unrelated() {
       const model = await sdk.Model.create("UsrRowChangeItem");
       await model.insert({ UsrName: "Row of another parent", UsrTotal: 5, UsrParent: otherParentId });
-      [...document.querySelectorAll("crt-data-grid [role=columnheader], crt-data-grid th")].find((h) => h.innerText.trim() === "Total")?.click();
     }
   };
   const byHand = async (action, before) => {

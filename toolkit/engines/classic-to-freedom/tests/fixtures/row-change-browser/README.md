@@ -11,7 +11,8 @@ objects and records, no customer data.
 | `UsrAmountCompare` | the list's rows differ from the ones the page remembers |
 
 `trials.json` holds the trials in the order they ran, on a local Creatio 10 stand in Chrome. `before` and `after` are the
-sums of the rows; `event`, `reload` and `compare` are the three totals after the change. In each trial the page and the
+sums of the rows; `event`, `reload` and `compare` are the three totals after the change; `log` is what the page wrote down
+during the trial, in order. The totals start equal to `before`, in the trial marked `withoutDeleteHandler` at 830, 810 and 810. In each trial the page and the
 database showed the same total. After the page was opened again both still showed it; the trial marked
 `withoutDeleteHandler` was not opened again.
 
@@ -26,15 +27,19 @@ database showed the same total. After the page was opened again both still showe
 | the same without a `crt.DeleteRecordsRequest` handler | 1 | none | wrong | wrong | right |
 | edited in the list, saved with Save all | 1 | none | right | wrong | wrong |
 | edited in the list, saved with the page | 1 | none | right | wrong | wrong |
-| list sorted, and a row added to another parent | 2 | `create` | unchanged | unchanged | unchanged |
+| a row added to another parent | 2 | `create` | unchanged | unchanged | unchanged |
 
+- No handler of the list's reload ran in any trial (`log`). After a change the platform reads the row again with a
+  `crt.LoadDataRequest` of `loadType: "load"`, and it sends that request without `scopes`, so it does not reach the page's
+  own handlers. `run-mapper-row-change.mjs` runs the handlers of `page.js` under that rule: a reload sent with the page's
+  scope does recalculate `UsrAmountReload`.
 - The event of an added row comes for the rows of every parent, so the handler asks whether the row belongs to the record.
   `modelEvent.modelId` is not the row's `Id`; `modelEvent.payload.primaryAttributesValues` holds it.
 - The event also comes for the page's own record when the total is written, so the handler answers the list's data source
   only.
 - Saving only the parent, and answering No to the question of a delete, recalculated nothing.
 
-Not tried: a delete of all rows at once, a delete where the platform refuses some of the rows, and rows changed by the
+Not tried: sorting the list, a delete of all rows at once, a delete where the platform refuses some of the rows, and rows changed by the
 server or by another user.
 
 `trial.js` repeats the test in a browser: it prints `FAIL` for a way whose total was wrong. It needs a running Creatio with

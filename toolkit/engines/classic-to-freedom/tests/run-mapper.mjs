@@ -11007,7 +11007,7 @@ runDashboardWidgetChecks({ check, runMigrate, FIX,
   sectionManifest: (signals, planQuestions) => ({ ...placementBase, placement: FULL_PLACEMENT, signals, ...(planQuestions ? { planQuestions } : {}) }) });
 runModuleDepChecks({ check, verifyCtx, resolveVk, FIX });
 runModuleClosureChecks({ check, verifyCtx, resolveVk, FIX });
-runRowChangeChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FIX });
+await runRowChangeChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FIX });
 runModuleReexportChecks({ check, verifyCtx, resolveVk, FIX });
 runBlockSizingChecks({ check, verifyCtx, resolveVk, renderVerify, result: pgRun, opts: pgOpts, childPlan: wideChild, FIX });
 
