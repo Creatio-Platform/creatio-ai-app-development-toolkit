@@ -128,7 +128,7 @@ export async function runProcessReturnChecks({ check, runMigration, renderVerify
     await startOf(sdk)({ $context: { ...state, set: async (name, value) => { state[name] = value; } }, scopes: [] });
     return `${sent.join()}${state.UsrProcessStarted ? " reloads" : ""}`;
   };
-  const cases = {
+  const recipeRuns = {
     "a new record is refused and not saved": [{ mode: "create", unsaved: true }, ""],
     "a copied record is refused and not saved": [{ mode: "copy", unsaved: true }, ""],
     "an unchanged record starts without a save, so edit rights and empty required fields do not matter": [{ canSave: false }, "read,RunBusinessProcess reloads"],
@@ -137,7 +137,7 @@ export async function runProcessReturnChecks({ check, runMigration, renderVerify
     "an approved record is refused": [{ approved: true }, "read"],
     "a failed start keeps the reload on": [{ answer: undefined }, "read,RunBusinessProcess reloads"],
   };
-  for (const [title, [record, want]] of Object.entries(cases)) {
+  for (const [title, [record, want]] of Object.entries(recipeRuns)) {
     const got = await startOn(record);
     check(`process return: in the recipe ${title}`, () => got === want, () => got);
   }
