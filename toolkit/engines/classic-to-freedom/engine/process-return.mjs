@@ -25,15 +25,15 @@ const nameText = (p, esc) => (p.name === null ? RUNTIME_NAME : code(esc(p.name))
 const listText = (names, esc) => names.map((n) => code(esc(n))).join(", ");
 
 // With no column list nothing tells a column of the record from page state (`IsBusy`), which no database read can hold.
-const columnsNote = (columnsUnknown) => (columnsUnknown
-  ? "a value that is page state is not in the database: record the object's columns in `entityColumns` and re-run `--plan`, and it leaves the list" : "");
+const COLUMNS_NOTE = "a value that is page state is not in the database: record the object's columns in `entityColumns` and re-run `--plan`, and it leaves the list";
+const PLAN_COLUMNS_NOTE = ` (⚠ ${COLUMNS_NOTE})`;
 // The plan's lines under `### Processes this page starts`.
 export function processReturnPlanLines(starts, esc) {
   if (!starts.length) return [];
   return [`**Returning from the process page:** the platform shows the page again without reading its data, so the page that starts the process reloads it (${RECIPE}):`,
     ...starts.map(({ from, processes }) => {
       const guarded = processes.filter((p) => p.attributes.length);
-      const checks = guarded.map((p) => `before ${nameText(p, esc)} it reads ${listText(p.attributes, esc)} from the database, the value(s) the Classic code checks${p.columnsUnknown ? ` (⚠ ${columnsNote(true)})` : ""}`);
+      const checks = guarded.map((p) => `before ${nameText(p, esc)} it reads ${listText(p.attributes, esc)} from the database, the value(s) the Classic code checks${p.columnsUnknown ? PLAN_COLUMNS_NOTE : ""}`);
       const after = processes.map((p) => nameText(p, esc)).join(", ");
       const reload = `the ${esc(from)} reloads its data after ${after}`;
       return `- ${[reload, ...checks].join("; ")}`;
@@ -149,8 +149,8 @@ function judgeGuard(vk, ctx, helpers, { starts, missing }) {
       return unread.length ? [`${via} starts ${nameText({ name }, esc)} without reading ${listText(unread, esc)} from the database first`] : [];
     });
   });
-  const note = columnsNote(vk.columnsUnknown);
-  if (open.length) return [VERIFY, `${open.join("; ")}${unfiled(missing, helpers)} — the value on the page may be older than the record; wait for a load that names each value in its \`attributes\`, on every way to the request (${RECIPE})${note && `; ${note}`}`, "unverified"];
+  const note = vk.columnsUnknown ? `; ${COLUMNS_NOTE}` : "";
+  if (open.length) return [VERIFY, `${open.join("; ")}${unfiled(missing, helpers)} — the value on the page may be older than the record; wait for a load that names each value in its \`attributes\`, on every way to the request (${RECIPE})${note}`, "unverified"];
   if (missing.length) return unreadModule(missing, helpers);
   return [DONE, `the start reads the database before it sends ${code(RUN_REQUEST)}`, "ok"];
 }

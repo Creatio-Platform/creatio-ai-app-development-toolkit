@@ -274,9 +274,10 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
       && layered(LOWER, layer('mbRun:function(){if(this.get("MbApproved")){return;}this.callParent(arguments);}')) === "MbApproved,MbLocked");
   check("process start check: with the object's columns known, an attribute that is no column is page state and is not named",
     () => guardsOf(`mbRun:function(){if(this.get("MbApproved")||this.get("CanRun")){return;}${RUN};}`, { entityColumns: { MbApproved: { type: "Boolean" } } }) === "MbApproved");
+  const startsProcess = starting("usr.One", `"${PROCESS}"`, '["MbApproved"]');
   const stateful = (entityColumns) => { const mf = manifest({ entityColumns, schemas: [{ pkg: "MbMigrationBench", body: `define("MbContractPage",[],function(){return{entitySchemaName:"MbContract",methods:{mbRun:function(){if(this.get("MbApproved")||this.get("IsBusy")){return;}${RUN};}},diff:[]};});` }] });
     const result = runMigration(mf);
-    return { plan: rowsOf(result.plan, "reloads its data after").join(), row: rowsOf(renderVerify(result, checklistOpts(mf), { pages: { main: { schemaName: "UsrOne", viewConfig: [], handlers: `[${starting("usr.One", `"${PROCESS}"`, '["MbApproved"]')}]` } } }).markdown, GUARD).join() }; };
+    return { plan: rowsOf(result.plan, "reloads its data after").join(), row: rowsOf(renderVerify(result, checklistOpts(mf), { pages: { main: { schemaName: "UsrOne", viewConfig: [], handlers: `[${startsProcess}]` } } }).markdown, GUARD).join() }; };
   const unknownColumns = stateful(undefined), knownColumns = stateful({ MbApproved: { type: "Boolean" } });
   check("process start check: with the object's columns unknown the plan and the open row say how page state leaves the row",
     () => /IsBusy.*entityColumns/.test(unknownColumns.plan) && /⚠ verify.*IsBusy.*entityColumns/.test(unknownColumns.row), () => unknownColumns);
