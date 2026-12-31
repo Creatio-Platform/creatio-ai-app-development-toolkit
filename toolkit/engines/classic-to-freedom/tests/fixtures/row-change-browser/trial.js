@@ -1,13 +1,14 @@
-// The browser test of this folder: run it in the console of an open Creatio shell with the three pages of this folder
+// The browser test of this folder: run it in the console of an open Creatio shell with the pages and the module of this folder
 // saved. Each trial opens the parent record, makes ONE change of a row as the first action, and compares the total on
 // the page and in the database with the sum of the rows, at once and after the parent is opened again. The actions of
 // `BY_HAND` wait for you to make the change the console names. "Unrelated" adds a row to another parent: no
 // total may change. Each trial keeps the page's log of events and recalculations. Keep the tab in front: a
 // hidden tab slows its timers down.
-(async (parentId, rounds = 3, actions = ["OwnPage", "MiniPage", "Add", "Delete", "DeleteInToolbar", "DeleteInRowMenu", "InListSaveAll", "InListPageSave", "Unrelated"], otherParentId = "7d1f7a52-0c1e-4b8e-9a51-000000000002") => {
+(async (parentId, rounds = 3, actions = ["OwnPage", "MiniPage", "Add", "Delete", "DeleteInToolbar", "DeleteSeveralInToolbar", "DeleteInRowMenu", "InListSaveAll", "InListPageSave", "Unrelated"], otherParentId = "7d1f7a52-0c1e-4b8e-9a51-000000000002") => {
   const WAYS = { UsrAmount: "event of the row", UsrAmountReload: "reload of the list", UsrAmountCompare: "comparison with the remembered list" };
   const BY_HAND = {
     DeleteInToolbar: "Select the last row of the list, delete it with the toolbar and answer Yes.",
+    DeleteSeveralInToolbar: "Select two or more rows of the list, delete them with the toolbar and answer Yes.",
     DeleteInRowMenu: "Delete the last row of the list with its own menu and answer Yes.",
     InListSaveAll: "Type a new total into the first row of the list and press Save all.",
     InListPageSave: "Type a new total into the first row of the list and press Save of the page."

@@ -1,8 +1,9 @@
 # A total that follows the rows of a list on a real page
 
-A Freedom UI page (`page.js`) shows a parent record and the list of its items. A row has a total, and the parent keeps the
-sum three times, each kept up to date in another way. `item-page.js` and `item-mini-page.js` edit one item. Synthetic
-objects and records, no customer data.
+A Freedom UI page (`page.js`) shows a parent record and the list of its items. The client module `UsrRowChangeTotals`
+(`totals-module.js`) holds the code of `UsrAmount`: it is the module of the guide `page-schema-list-row-changes`. A row
+has a total, and the parent keeps the sum three times, each kept up to date in another way. `item-page.js` and
+`item-mini-page.js` edit one item. Synthetic objects and records, no customer data.
 
 | Column | The page recalculates it when |
 |---|---|
@@ -12,22 +13,25 @@ objects and records, no customer data.
 
 `trials.json` holds the trials in the order they ran, on a local Creatio 10 stand in Chrome. `before` and `after` are the
 sums of the rows; `event`, `reload` and `compare` are the three totals after the change; `log` is what the page wrote down
-during the trial, in order. The totals start equal to `before`, in the trial marked `withoutDeleteHandler` at 830, 810 and 810. In each trial the page and the
-database showed the same total. After the page was opened again both still showed it; the trial marked
+during the trial, in order. The trials marked `module` ran with the code in the client module, the others
+with the same steps inside the page's handlers. The totals start equal to `before`, in the trial marked
+`withoutDeleteHandler` at 830, 810 and 810. In each trial the page and the database showed the same total. After the page was opened again both still showed it; the trial marked
 `withoutDeleteHandler` was not opened again.
 
 | Change of a row | Trials | Event sent | `UsrAmount` | `UsrAmountReload` | `UsrAmountCompare` |
 |---|---|---|---|---|---|
-| saved on its own page | 2 | `update` | right | wrong | right |
-| saved on its mini page | 2 | `update` | right | wrong | right |
-| added | 5 | `create` | right | wrong | right |
-| deleted by a button of the page | 2 | `delete` | right | wrong | right |
-| deleted with the row's menu | 1 | `delete` | right | wrong | right |
-| deleted with the list's toolbar | 1 | none | right | wrong | right |
-| the same without a `crt.DeleteRecordsRequest` handler | 1 | none | wrong | wrong | right |
-| edited in the list, saved with Save all | 1 | none | right | wrong | wrong |
-| edited in the list, saved with the page | 1 | none | right | wrong | wrong |
-| a row added to another parent | 2 | `create` | unchanged | unchanged | unchanged |
+| saved on its own page | 3 | `update` | right | wrong | right |
+| saved on its mini page | 3 | `update` | right | wrong | right |
+| added | 7 | `create` | right | wrong | right |
+| deleted by a button of the page | 4 | `delete` | right | wrong | right |
+| deleted with the row's menu | 5 | `delete` | right | wrong | right |
+| deleted with the list's toolbar | 3 | none | right | wrong | right |
+| several rows deleted with the toolbar | 2 | none | right | wrong | right |
+| all rows deleted with the toolbar | 1 | none | right | wrong | right |
+| deleted with the toolbar, without a `crt.DeleteRecordsRequest` handler | 1 | none | wrong | wrong | right |
+| edited in the list, saved with Save all | 3 | none | right | wrong | wrong |
+| edited in the list, saved with the page | 3 | none | right | wrong | wrong |
+| a row added to another parent | 3 | `create` | unchanged | unchanged | unchanged |
 
 - No handler of the list's reload ran in any trial (`log`). After a change the platform reads the row again with a
   `crt.LoadDataRequest` of `loadType: "load"`, and it sends that request without `scopes`, so it does not reach the page's
@@ -37,16 +41,17 @@ database showed the same total. After the page was opened again both still showe
   `modelEvent.modelId` is not the row's `Id`; `modelEvent.payload.primaryAttributesValues` holds it.
 - The event also comes for the page's own record when the total is written, so the handler answers the list's data source
   only.
-- A delete with the row's menu sent the event and ran `crt.DeleteRecordsRequest`, so its total was calculated twice, both
-  times right. `page.js` skips the second calculation when the event reported every row of the request. That rule is not in
-  the recorded trials; `run-mapper-row-change.mjs` runs it.
+- A delete with the row's menu or with a button of the page sends the event and runs `crt.DeleteRecordsRequest`, in either
+  order (`log`). `isNewDelete` lets the first of the two calculate the total. A rule that expects the event first calculates
+  twice when the request comes first: the trial marked `eventFirstOnly`.
+- The list's toolbar deletes by filter: its request has no `recordIds`, also for one row.
 - Saving only the parent, and answering No to the question of a delete, recalculated nothing.
 
-Not tried: sorting the list, a delete of all rows at once, a delete where the platform refuses some of the rows, and rows changed by the
+Not tried: sorting the list, a delete where the platform refuses some of the rows, and rows changed by the
 server or by another user.
 
 `trial.js` repeats the test in a browser: it prints `FAIL` for a way whose total was wrong. It needs a running Creatio with
-the two objects, two parent records with items and the three pages, so CI does not run it. The trials were made with its
+the two objects, two parent records with items, the module and the three pages, so CI does not run it. The trials were made with its
 functions; the changes made by hand in the list were made with mouse and keyboard.
 
 `run-mapper-row-change.mjs` holds the toolkit to it: the handlers of `UsrAmount` close the row of the built page, those of

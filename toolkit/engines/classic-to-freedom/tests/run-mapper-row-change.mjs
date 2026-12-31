@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 import { rowChangesOf } from "../engine/row-change.mjs";
 import { handlerEntriesByRequest } from "../../_page-quality/engine/bundle.mjs";
 
-const TRIED_PAGE = "UsrRowChange_FormPage";
+const TRIED_PAGE = "UsrRowChange_FormPage", TRIED_MODULE = "UsrRowChangeTotals";
 // Loads what a Creatio schema passes to `define`: the source becomes a real ES module under the OS temp dir and is
 // imported, so this file runs no code from a string.
 async function definedBy(source) {
@@ -25,7 +25,7 @@ async function definedBy(source) {
 }
 // Runs the handlers of the page tried on a stand the way the platform does: they carry the page's scope, so only a
 // request sent with that scope reaches them. The answer is a function: a request → the totals the page wrote.
-async function triedPageRunner(source, rowsOfRecord) {
+async function triedPageRunner(source, moduleSource, rowsOfRecord) {
   const written = [];
   const process = async (request) => {
     const chain = handlers.filter((h) => h.request === request.type && request.scopes?.includes(TRIED_PAGE));
@@ -43,7 +43,8 @@ async function triedPageRunner(source, rowsOfRecord) {
   };
   const sdk = { FilterGroup, ComparisonType: {}, AggregationFunction: {}, ModelParameterType: {}, HandlerChainService: { instance: { process } },
     Model: { create: async () => ({ load, update: async (values) => { written.push(...Object.keys(values)); } }) } };
-  const { handlers } = (await definedBy(source))(sdk);
+  const [page, totals] = await Promise.all([source, moduleSource].map(definedBy));
+  const { handlers } = page(sdk, totals(sdk));
   return async (request, context = {}) => {
     written.length = 0;
     await process({ scopes: [TRIED_PAGE], ...request, $context: { Id: "parent", set: async () => {}, ...context } });
@@ -160,11 +161,13 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   const tried = path.join(FIX, "row-change-browser");
   const triedSource = fs.readFileSync(path.join(tried, "page.js"), "utf8");
   const triedHandlers = /SCHEMA_HANDLERS\*\/(\[[\s\S]*\])\/\*\*SCHEMA_HANDLERS/.exec(triedSource)[1].replaceAll("ItemsDS", SOURCE);
-  const triedPage = (...requests) => withLists({ ...recorded, handlers: `[${[...handlerEntriesByRequest(triedHandlers)].filter(([request]) => requests.includes(request)).flatMap(([, entries]) => entries).join(", ")}]` },
+  const triedModule = fs.readFileSync(path.join(tried, "totals-module.js"), "utf8");
+  const triedModules = { modules: { [TRIED_MODULE]: triedModule } };
+  const triedPage = (...requests) => withLists({ ...recorded, deps: `["${TRIED_MODULE}"]`, args: "(totals)", handlers: `[${[...handlerEntriesByRequest(triedHandlers)].filter(([request]) => requests.includes(request)).flatMap(([, entries]) => entries).join(", ")}]` },
     grid("Items", true));
-  holds("the handlers that kept the total right on a stand close it", row(HANDLER, triedPage("crt.HandleModelEventRequest", ...Object.keys(EDITS)), {}), CLOSED);
-  holds("the handlers that lost changes on a stand leave it open", row(HANDLER, triedPage("crt.LoadDataRequest", "crt.HandleViewModelAttributeChangeRequest"), {}), OPEN, "crt.HandleModelEventRequest");
-  const written = await triedPageRunner(triedSource, [{ Id: "own", UsrTotal: 30 }]);
+  holds("the handlers that kept the total right on a stand close it", row(HANDLER, triedPage("crt.HandleModelEventRequest", ...Object.keys(EDITS)), triedModules), CLOSED);
+  holds("the handlers that lost changes on a stand leave it open", row(HANDLER, triedPage("crt.LoadDataRequest", "crt.HandleViewModelAttributeChangeRequest"), triedModules), OPEN, "crt.HandleModelEventRequest");
+  const written = await triedPageRunner(triedSource, triedModule, [{ Id: "own", UsrTotal: 30 }]);
   const writes = async (title, request, expected, context) => reads(`the tried page: ${title}`, await written(request, context), expected);
   const rowEvent = (type, id, modelName = "ItemsDS") => ({ type: "crt.HandleModelEventRequest", modelName,
     modelEvent: { type, modelId: "not the row's Id", payload: { primaryAttributesValues: [[{ name: "Id", value: id }]] } } });
@@ -180,7 +183,8 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   await writes("a delete whose rows no event reported recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["silent"] }, "UsrAmount");
   await writes("the event of a deleted row recalculates", rowEvent("delete", "gone"), "UsrAmount");
   await writes("the delete request of a row its event reported does not recalculate again", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["gone"] }, "");
-  await writes("a delete with one row more than the events reported recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["gone", "silent"] }, "UsrAmount");
+  await writes("a delete with one row more than the events reported recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["gone", "other"] }, "UsrAmount");
+  await writes("the event that comes after the delete request of its row does not recalculate again", rowEvent("delete", "silent"), "");
   await writes("a save of the rows edited in the list recalculates", { type: "crt.SaveRecordsRequest", itemsAttributeName: "Items" }, "UsrAmount");
   const savePage = (title, unsaved, expected) => writes(title, { type: "crt.SaveRecordRequest" }, expected, { Items: [{ HasUnsavedData: Promise.resolve(unsaved) }] });
   await savePage("a page save with a row edited in the list recalculates", true, "UsrAmount");
@@ -191,6 +195,9 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
     () => changed.length > 0 && changed.every((t) => (t.event === t.after) === !t.withoutDeleteHandler && t.reload !== t.after));
   check("row change: the recorded trials show the comparison with the remembered list wrong for the rows edited in the list, and only there",
     () => changed.every((t) => (t.compare === t.after) === !t.case.startsWith("InList")));
+
+  check("row change: the recorded trials of the module calculate once for every change",
+    () => trials.some((t) => t.module) && trials.filter((t) => t.module && !t.eventFirstOnly).every((t) => t.log.filter((l) => l === "recalculated UsrAmount").length === Number(t.before !== t.after)));
 
   // ---- the live check ----
   const GOOD = { attribute: "PDS_MbAmount", change: { before: 100, page: 110, database: 110 }, add: { before: 110, page: 120, database: 120 }, delete: { before: 120, page: 110, database: 110 } };

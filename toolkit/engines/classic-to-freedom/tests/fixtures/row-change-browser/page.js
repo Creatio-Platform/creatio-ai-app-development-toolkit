@@ -1,4 +1,4 @@
-define("UsrRowChange_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common"]/**SCHEMA_DEPS*/, function/**SCHEMA_ARGS*/(sdk)/**SCHEMA_ARGS*/ {
+define("UsrRowChange_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common", "UsrRowChangeTotals"]/**SCHEMA_DEPS*/, function/**SCHEMA_ARGS*/(sdk, totals)/**SCHEMA_ARGS*/ {
 	return {
 		viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[
 			{
@@ -377,47 +377,28 @@ define("UsrRowChange_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common"]/**SCH
 			}
 		]/**SCHEMA_MODEL_CONFIG_DIFF*/,
 		handlers: /**SCHEMA_HANDLERS*/[
-			// Way 1, the event of the changed row: the column UsrAmount.
+			// Way 1, the event of the changed row: the column UsrAmount. `UsrRowChangeTotals` holds the code.
 			{
 				request: "crt.HandleModelEventRequest",
 				handler: async (request, next) => {
 					const result = await next?.handle(request);
 					(window.rowChangeLog ??= []).push(`event ${request.modelName} ${request.modelEvent?.type}`);
-					let ofRecord = request.modelName === "ItemsDS";
-					if (ofRecord && request.modelEvent.type === "delete") {
-						const removed = request.modelEvent.payload?.primaryAttributesValues || [];
-						window.rowChangeReported = new Set([...(window.rowChangeReported || []), ...removed.flat().map((key) => key.value)]);
-					}
-					if (ofRecord && request.modelEvent.type === "create") {
-						// The event of an added row comes for every record's rows: only a row of the open record counts.
-						const filter = new sdk.FilterGroup();
-						const added = request.modelEvent.payload.primaryAttributesValues.map(([key]) => key.value);
-						filter.addSchemaColumnInFilterWithParameters(sdk.ComparisonType.Equal, "Id", added);
-						filter.addSchemaColumnFilterWithParameter(sdk.ComparisonType.Equal, "UsrParent", await request.$context.Id);
-						const items = await sdk.Model.create("UsrRowChangeItem");
-						ofRecord = (await items.load({ attributes: ["Id"], parameters: [{ type: sdk.ModelParameterType.Filter, value: filter }] })).length > 0;
-					}
-					if (ofRecord) {
-						await sdk.HandlerChainService.instance.process({
-							type: "usr.RecalculateTotal", column: "UsrAmount", $context: request.$context, scopes: [...request.scopes]
-						});
+					if (request.modelName === "ItemsDS" && await totals.changesTotal(request)) {
+						await totals.recalculate(request);
 					}
 					return result;
 				}
 			},
-			// Way 1 for rows deleted with the toolbar of the list, for which no event is sent. A delete with the row's own menu
-			// sends the event too: its total is already calculated when the event reported every deleted row.
+			// Way 1 for rows deleted with the toolbar of the list, for which no event is sent. A delete of one row
+			// sends the event too, before or after this request: `isNewDelete` lets the first of them calculate.
 			{
 				request: "crt.DeleteRecordsRequest",
 				handler: async (request, next) => {
 					const deleted = await next?.handle(request);
-					const ids = request.recordIds || [];
-					const reported = ids.length > 0 && ids.every((id) => window.rowChangeReported?.has(id));
-					(window.rowChangeLog ??= []).push(`delete request ${ids.length ? `${ids.length} ids` : "by filter"}${reported ? ", reported" : ""}`);
-					if (deleted && !reported && request.dataSourceName === "ItemsDS") {
-						await sdk.HandlerChainService.instance.process({
-							type: "usr.RecalculateTotal", column: "UsrAmount", $context: request.$context, scopes: [...request.scopes]
-						});
+					const rows = request.recordIds?.length ? `${request.recordIds.length} ids` : "by filter";
+					(window.rowChangeLog ??= []).push(`delete request ${rows}, returned ${deleted}`);
+					if (deleted && request.dataSourceName === "ItemsDS" && totals.isNewDelete(request.recordIds)) {
+						await totals.recalculate(request);
 					}
 					return deleted;
 				}
@@ -428,9 +409,7 @@ define("UsrRowChange_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common"]/**SCH
 				handler: async (request, next) => {
 					const saved = await next?.handle(request);
 					if (saved && request.itemsAttributeName === "Items") {
-						await sdk.HandlerChainService.instance.process({
-							type: "usr.RecalculateTotal", column: "UsrAmount", $context: request.$context, scopes: [...request.scopes]
-						});
+						await totals.recalculate(request);
 					}
 					return saved;
 				}
@@ -440,13 +419,10 @@ define("UsrRowChange_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common"]/**SCH
 			{
 				request: "crt.SaveRecordRequest",
 				handler: async (request, next) => {
-					const rows = [...(await request.$context.Items || [])];
-					const edited = (await Promise.all(rows.map((row) => row.HasUnsavedData))).some(Boolean);
+					const edited = await totals.hasEditedRows(request);
 					const saved = await next?.handle(request);
 					if (saved && edited) {
-						await sdk.HandlerChainService.instance.process({
-							type: "usr.RecalculateTotal", column: "UsrAmount", $context: request.$context, scopes: [...request.scopes]
-						});
+						await totals.recalculate(request);
 					}
 					return saved;
 				}
@@ -488,7 +464,7 @@ define("UsrRowChange_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common"]/**SCH
 					return result;
 				}
 			},
-			// The same recalculation for all three: read the total from the database, write it to the record, show it.
+			// The same recalculation for the ways 2 and 3: read the total from the database, write it to the record, show it.
 			{
 				request: "usr.RecalculateTotal",
 				handler: async (request, next) => {
