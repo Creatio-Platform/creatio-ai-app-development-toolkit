@@ -53,7 +53,8 @@ const isModel = (node) => node?.type === "CallExpression" && memberKey(node.call
 const isServerService = (node) => node?.type === "NewExpression" && SERVER_SERVICES.has(node.callee.type === "MemberExpression" ? memberKey(node.callee) : node.callee.name);
 
 // One walk from one function. A frame is a function on the way: `{ fn, source, parent, call, inPlace, depth }`, with
-// the call that runs it and whether that call only gets the function as a callback. A state is `{ dead, updates }`: whether the code has left the function, and the updates made so far.
+// the call that runs it and whether that call only gets the function as a callback. A state is
+// `{ dead, updates }`: whether the code has left the function, and the updates made so far.
 class Walk {
   constructor(run) {
     Object.assign(this, run);
@@ -185,7 +186,8 @@ class Walk {
     });
   }
 
-  // The object whose rows a call of `update` changes and the frames its name was found in, or null when it is not one `sdk.Model` of a known object.
+  // The object whose rows a call of `update` changes and the frames its name was found in, or null when it is
+  // not one `sdk.Model` of a known object.
   updatedObject(call, frame) {
     const models = this.valuesOf(call.callee.object, call, frame);
     if (!models.length || !models.every((m) => isModel(m.node))) return null;

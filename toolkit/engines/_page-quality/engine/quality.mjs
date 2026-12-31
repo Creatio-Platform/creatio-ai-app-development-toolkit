@@ -6,7 +6,8 @@
 // a handler chain cut short, a read that pages through every row, a write whose failure nobody sees, and the rest of
 // `CLIO_RULES`. This file adds what only the whole run can see — code copied between pages and modules, a value two
 // modules declare, an export nobody uses, a call written out where a module wraps it, a page without its own module, a
-// record reload that loses its parameters through a helper of another module —
+// record reload that loses its parameters through a helper of another module, a list reload that follows updates of the
+// list's rows —
 // and the plan codes left in comments, the strings nobody shows and the SDK members outside the documented surface.
 //
 // Two `--verify` rows read it. The `Page code` row (codemap.mjs) holds a page's function length, its duplicated
