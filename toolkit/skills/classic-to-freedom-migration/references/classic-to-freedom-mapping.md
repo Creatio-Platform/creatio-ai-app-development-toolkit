@@ -718,24 +718,9 @@ Classic calls `onDetailChanged` (and the detail's `subscriber`) after a row of a
 page typically recalculates a total there. The plan lists each such detail under *Pages that recalculate when a row of a
 list changes*, and the page owes two rows for it.
 
-**The handlers.** Read `get-guidance name=page-schema-list-row-changes` (clio) and build them as it says. If the installed
-clio does not have it, build these:
-
-| The user | The page handles |
-|---|---|
-| saves a row on its page or mini page, adds a row | `crt.HandleModelEventRequest`, with `modelName` = the list's data source |
-| deletes rows with the list's toolbar | `crt.DeleteRecordsRequest`, with `dataSourceName` = the list's data source |
-| edits rows in the list and saves them there | `crt.SaveRecordsRequest`, with `itemsAttributeName` = the list's attribute |
-| edits rows in the list and saves the page | `crt.SaveRecordRequest`, when a row's `HasUnsavedData` was true before `next` |
-
-- Call `next` first and recalculate after it. Read the total from the database, write it to the record, then show it with
-  `$context.set("PDS_<Column>", value, { silent: true })`.
-- Always check `modelName`: writing the total sends the event for the record itself.
-- The event of an added row also comes for the rows of other records. Check that the row belongs to this one.
-- Do NOT react to `crt.LoadDataRequest`: the read of a changed row never reaches the page's handlers. Do NOT compare the
-  list with a remembered one: it misses the rows edited in the list.
-- `validate-page` warns `undocumented-platform-api` for two of these requests. That warning is accepted here: name it in
-  the task's notes.
+**The handlers.** Read `get-guidance name=page-schema-list-row-changes` (clio) and build them as it says: the event of the
+row, plus the requests of the changes the platform sends no event for. The plan and the row name these requests. Do NOT
+react to the list's reload and do NOT compare the list with a remembered one: both lose changes.
 
 **The live check.** Open the record and make ONE change as the first action. Compare the value on the page and in the
 database with the rows, and write both to `recorded.json` under the key the row names:
@@ -749,7 +734,7 @@ database with the rows, and write both to `recorded.json` under the key the row 
 ```
 
 Open the record again for each action. Delete with the list's toolbar. `editInList` is owed only by a list edited in place.
-An action the list does not offer is `{ "notApplicable": "<why>" }`.
+An action the list does not offer is `{ "notApplicable": "<why>" }`; `editInList` cannot be ruled out this way.
 
 ## Planning Rules
 

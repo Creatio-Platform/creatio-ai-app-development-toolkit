@@ -26,7 +26,6 @@ import { calleePath, childNodesOf, isFnNode, schemaNodesOf, staticPropKey } from
 // The platform's own card pages. Their methods are described by `PLATFORM` below instead of being followed: they run
 // long asynchronous chains, and what matters of them is whether they validate, save the record or close the page.
 const PLATFORM_PAGES = new Set(["BasePageV2", "BaseEntityPage", "BaseModulePageV2", "BasePage", "BaseSchemaViewModel", "BaseViewModel"]);
-export const isPlatformPage = (name) => PLATFORM_PAGES.has(name);
 export const PROCESS_MIXIN = "CustomProcessPageV2Utilities";
 export const RECORD = Object.freeze({ WRITTEN: "written", SKIPPED: "skipped", MIXED: "mixed" });
 const MAX_CALL_DEPTH = 24;
@@ -35,12 +34,12 @@ const MAX_STEPS = 20000;
 // One page's code: its schema layers from the base up, each with its method nodes. `platform` marks a layer that is
 // described rather than followed.
 export function pageCodeOf(layers) {
-  const read = (layers || []).filter((l) => typeof l?.src === "string" && !isPlatformPage(l.moduleName))
+  const read = (layers || []).filter((l) => typeof l?.src === "string" && !PLATFORM_PAGES.has(l.moduleName))
     .map((l) => ({ nodes: schemaNodesOf(l.src) })).filter((l) => l.nodes);
   // method name → its bodies, the effective one first
   const methods = new Map();
   for (const { nodes } of read) for (const [name, node] of nodes.methods) methods.set(name, [node, ...(methods.get(name) || [])]);
-  return { methods, diffs: read.map((l) => l.nodes.diff).reverse() };
+  return { methods, diffs: read.map((l) => l.nodes.diff).reverse(), details: read.map((l) => l.nodes.details) };
 }
 // Whether a page layer, or a page it extends, mixes in the process API.
 export const mixesInProcessApi = (layers) => (layers || []).some((l) => (l?.mixinDefs || [])

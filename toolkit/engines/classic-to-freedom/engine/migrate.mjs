@@ -1441,7 +1441,7 @@ function publishPage(node, baseKey, alt, dedupeId, rowsFor) {
 // leaves behind (the plan and the report name the page for both), and the facts the plan-time detectors read. Every
 // fold site carries them the same way.
 function carryPageFacts(node, res) {
-  node.rowChanges = res.rowChanges;
+  node.rowChanges = res.changeSet?.rowChanges;
   node.writesOnOpen = res.changeSet?.writesOnOpen;
   node.baseTabsNotMigrated = res.changeSet?.baseTabsNotMigrated;
   node.planSignals = res.changeSet?.planSignals;
@@ -4116,7 +4116,7 @@ export function runMigration(manifest, opts = {}) {
   out.launchedProcessesBlockers = processPageBlockersOf(out.launchedProcesses);
   out.openEditPage = openEditPageOfRun(manifest, opts, out.entity);
   out.openEditPageBlockers = openEditPageBlockersOf(out.openEditPage, manifest, opts, out.processPage);
-  out.rowChanges = rowChangesOf([...seedTemplate, ...schemas], detailsShown(changeSet));
+  changeSet.rowChanges = rowChangesOf([...seedTemplate, ...schemas], detailsShown(changeSet));
   out.conventionsBlockers = [...new Set([...specOpts.conventionsBlockers, ...ownConventionsBlockers(manifest, opts),
     ...unlistedConstantsModules(out.changeSet, specOpts.projectConventions), ...folded.flatMap((f) => f.conventionsBlockers || [])])];
   // The plan's record-id table: the ids the builders port from (mapped change sets, Classic bodies) that a declared

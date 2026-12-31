@@ -86,7 +86,7 @@ export const slugKey = (key) => slugify(key);
 // key for another.
 // The vk types answered by a stand read under `reachability`. An `onstand` file holds a VALUE (a flag or a count);
 // a `relatedpage` file holds the `get-related-page-addon` response itself, and the gate does the matching.
-const READ_VK_TYPES = new Set(["onstand", "relatedpage", "rowchangecheck"]);
+const READ_VK_TYPES = new Set(["onstand", "relatedpage"]);
 function reachabilityWhat(key, vk) {
   const holds = vk.type === "relatedpage"
     ? `the file holds the response, copied WHOLE, under \`reachability.${key}\` — the gate matches its default and add pages against the built child page`
@@ -129,7 +129,7 @@ function walkGroups(groups) {
     const vk = r.vk;
     if (!vk) continue;
     if (vk.type === "rule") addRuleRead(vk, key, ruleKeys, entityRules);
-    else if (READ_VK_TYPES.has(vk.type) && vk.evidence && !reach.has(vk.evidence)) reach.set(vk.evidence, vk);
+    else if ((READ_VK_TYPES.has(vk.type) || vk.recordedBy === "builder") && vk.evidence && !reach.has(vk.evidence)) reach.set(vk.evidence, vk);
     else if (vk.type === "evidence" && vk.id && !evidenceIds.includes(vk.id)) evidenceIds.push(vk.id);
     else if (vk.type === "dashboards") addDashboards(dashboards, vk);
   }

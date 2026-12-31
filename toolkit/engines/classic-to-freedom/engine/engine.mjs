@@ -880,9 +880,9 @@ function recordCall(node, sinks, guarded = false) {
 // call kinds `classifyCall` already gives (a setting WRITE is a data write, not a check), plus the operation right.
 const ACCESS_CHECK_KINDS = ["sys-setting", "feature-toggle", "service"];
 const OPERATION_RIGHT_RX = /(?:^|\.)(?:checkCanExecuteOperations?|getCanExecuteOperation)$/;
-const literalString = (n) => (n?.type === "Literal" && typeof n.value === "string" ? n.value : null);
-const literalStrings = (n) => (n?.type === "ArrayExpression" ? n.elements.map(literalString).filter(Boolean) : [literalString(n)].filter(Boolean));
-const propValue = (obj, key) => obj?.properties?.find((x) => x.type === "Property" && staticPropKey(x) === key)?.value;
+export const literalString = (n) => (n?.type === "Literal" && typeof n.value === "string" ? n.value : null);
+export const literalStrings = (n) => (n?.type === "ArrayExpression" ? n.elements.map(literalString).filter(Boolean) : [literalString(n)].filter(Boolean));
+export const propValue = (obj, key) => obj?.properties?.find((x) => x.type === "Property" && staticPropKey(x) === key)?.value;
 // The `var config = { … }` declarations of one body, read once per body and only when a check passes a variable
 // (the platform's `ServiceHelper.callService(config)` idiom).
 function localObjects(sinks) {

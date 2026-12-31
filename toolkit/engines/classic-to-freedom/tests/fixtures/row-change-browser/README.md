@@ -37,6 +37,9 @@ database showed the same total. After the page was opened again both still showe
   `modelEvent.modelId` is not the row's `Id`; `modelEvent.payload.primaryAttributesValues` holds it.
 - The event also comes for the page's own record when the total is written, so the handler answers the list's data source
   only.
+- A delete with the row's menu sent the event and ran `crt.DeleteRecordsRequest`, so its total was calculated twice, both
+  times right. `page.js` skips the second calculation when the event reported every row of the request. That rule is not in
+  the recorded trials; `run-mapper-row-change.mjs` runs it.
 - Saving only the parent, and answering No to the question of a delete, recalculated nothing.
 
 Not tried: sorting the list, a delete of all rows at once, a delete where the platform refuses some of the rows, and rows changed by the

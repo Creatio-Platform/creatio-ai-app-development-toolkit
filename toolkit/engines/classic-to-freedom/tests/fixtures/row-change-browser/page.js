@@ -384,6 +384,10 @@ define("UsrRowChange_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common"]/**SCH
 					const result = await next?.handle(request);
 					(window.rowChangeLog ??= []).push(`event ${request.modelName} ${request.modelEvent?.type}`);
 					let ofRecord = request.modelName === "ItemsDS";
+					if (ofRecord && request.modelEvent.type === "delete") {
+						const removed = request.modelEvent.payload?.primaryAttributesValues || [];
+						window.rowChangeReported = new Set([...(window.rowChangeReported || []), ...removed.flat().map((key) => key.value)]);
+					}
 					if (ofRecord && request.modelEvent.type === "create") {
 						// The event of an added row comes for every record's rows: only a row of the open record counts.
 						const filter = new sdk.FilterGroup();
@@ -401,12 +405,16 @@ define("UsrRowChange_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common"]/**SCH
 					return result;
 				}
 			},
-			// Way 1 for rows deleted with the toolbar of the list: the server deletes them in one call, so no event is sent.
+			// Way 1 for rows deleted with the toolbar of the list, for which no event is sent. A delete with the row's own menu
+			// sends the event too: its total is already calculated when the event reported every deleted row.
 			{
 				request: "crt.DeleteRecordsRequest",
 				handler: async (request, next) => {
 					const deleted = await next?.handle(request);
-					if (deleted && request.dataSourceName === "ItemsDS") {
+					const ids = request.recordIds || [];
+					const reported = ids.length > 0 && ids.every((id) => window.rowChangeReported?.has(id));
+					(window.rowChangeLog ??= []).push(`delete request ${ids.length ? `${ids.length} ids` : "by filter"}${reported ? ", reported" : ""}`);
+					if (deleted && !reported && request.dataSourceName === "ItemsDS") {
 						await sdk.HandlerChainService.instance.process({
 							type: "usr.RecalculateTotal", column: "UsrAmount", $context: request.$context, scopes: [...request.scopes]
 						});

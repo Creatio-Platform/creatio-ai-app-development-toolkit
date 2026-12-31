@@ -162,6 +162,10 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   await writes("the event of a row added to another parent does not", rowEvent("create", "other"), "");
   await writes("the event of the page's own record does not", rowEvent("update", "parent", "PDS"), "");
   await writes("a delete with the list's toolbar recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS" }, "UsrAmount");
+  await writes("a delete whose rows no event reported recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["silent"] }, "UsrAmount");
+  await writes("the event of a deleted row recalculates", rowEvent("delete", "gone"), "UsrAmount");
+  await writes("the delete request of a row its event reported does not recalculate again", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["gone"] }, "");
+  await writes("a delete with one row more than the events reported recalculates", { type: "crt.DeleteRecordsRequest", dataSourceName: "ItemsDS", recordIds: ["gone", "silent"] }, "UsrAmount");
   await writes("a save of the rows edited in the list recalculates", { type: "crt.SaveRecordsRequest", itemsAttributeName: "Items" }, "UsrAmount");
   const savePage = (title, unsaved, expected) => writes(title, { type: "crt.SaveRecordRequest" }, expected, { Items: [{ HasUnsavedData: Promise.resolve(unsaved) }] });
   await savePage("a page save with a row edited in the list recalculates", true, "UsrAmount");
@@ -180,6 +184,7 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   holds("a check of all three actions closes it", live(GOOD), CLOSED, "`PDS_MbAmount`");
   const liveInList = (record) => row(LIVE, withLists(page(RECIPE, undefined, EDITS), grid(LIST, true)), { modules, reachability: { [CHECK_KEY]: record } });
   holds("a list edited in place needs the edit in the list too", liveInList(GOOD), OPEN, "editInList");
+  holds("the edit in the list cannot be ruled out: the page offers it", liveInList({ ...GOOD, editInList: { notApplicable: "rows are edited on their page" } }), OPEN, "editInList");
   holds("the edit in the list closes it", liveInList({ ...GOOD, editInList: { before: 110, page: 125, database: 125 } }), CLOSED);
   holds("a missing action stays open and is named", live({ ...GOOD, delete: undefined }), OPEN, "delete");
   holds("a missing value stays open", live({ ...GOOD, add: { before: 110, page: 120 } }), OPEN, "add");

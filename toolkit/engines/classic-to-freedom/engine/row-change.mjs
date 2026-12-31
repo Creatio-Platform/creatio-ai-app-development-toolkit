@@ -9,12 +9,12 @@
 //
 // Pure functions: no I/O.
 
-import { calleePath, childNodesOf, isFnNode, schemaNodesOf, staticPropKey } from "./engine.mjs";
-import { isPlatformPage } from "./process-completion.mjs";
+import { calleePath, childNodesOf, isFnNode, literalString, literalStrings, propValue, staticPropKey } from "./engine.mjs";
+import { pageCodeOf } from "./process-completion.mjs";
 import { code, isStr, plainObject, DONE, MISSING, VERIFY } from "./process-page.mjs";
 import { handlerEntriesByRequest } from "../../_page-quality/engine/bundle.mjs";
 import { moduleCallsIn, walkModuleCalls } from "../../_page-quality/engine/modulewalk.mjs";
-import { codeOnly, reEsc } from "../../_page-quality/engine/sourcetext.mjs";
+import { codeOnly, IDENT, NOT_IN_WORD, reEsc } from "../../_page-quality/engine/sourcetext.mjs";
 
 const EVENT_REQUEST = "crt.HandleModelEventRequest";
 const DELETE_REQUEST = "crt.DeleteRecordsRequest";
@@ -43,7 +43,6 @@ function not(scope) {
   return scope.except.length ? only(scope.except) : ANY;
 }
 
-const literalOf = (node) => (node?.type === "Literal" && isStr(node.value) ? node.value : null);
 const unwrapped = (node) => (node?.type === "ChainExpression" ? node.expression : node);
 
 // Reads one hook body: every call it makes on the page, with the details it is made for.
@@ -77,13 +76,13 @@ class HookReader {
     }
     if (test?.type === "BinaryExpression") return this.comparison(test);
     if (test?.type === "CallExpression" && test.callee.type === "MemberExpression" && test.callee.object.type === "ArrayExpression"
-      && this.isDetailName(test.arguments[0])) return only(test.callee.object.elements.map(literalOf).filter(Boolean));
+      && this.isDetailName(test.arguments[0])) return only(literalStrings(test.callee.object));
     return ANY;
   }
   comparison({ operator, left, right }) {
-    const pair = [[left, right], [right, left]].find(([name, value]) => this.isDetailName(name) && literalOf(value));
+    const pair = [[left, right], [right, left]].find(([name, value]) => this.isDetailName(name) && literalString(value));
     if (!pair) return ANY;
-    const scope = only([literalOf(pair[1])]);
+    const scope = only([literalString(pair[1])]);
     if (["===", "=="].includes(operator)) return scope;
     return ["!==", "!="].includes(operator) ? not(scope) : ANY;
   }
@@ -119,12 +118,12 @@ class HookReader {
   }
   cases({ discriminant, cases }, scope) {
     const onDetail = this.isDetailName(discriminant);
-    const named = cases.map((c) => literalOf(c.test)).filter(Boolean);
+    const named = cases.flatMap((c) => literalStrings(c.test));
     let open = [];
     for (const { test, consequent } of cases) {
-      const own = test ? only([literalOf(test)].filter(Boolean)) : not(only(named));
+      const own = test ? only(literalStrings(test)) : not(only(named));
       open.push(onDetail ? both(scope, own) : scope);
-      for (const each of consequent.length ? open : []) this.block(consequent, each);
+      for (const each of open) this.block(consequent, each);
       if (consequent.some((s) => ["BreakStatement", "ReturnStatement"].includes(s.type))) open = [];
     }
   }
@@ -156,49 +155,47 @@ class HookReader {
 // Calls that read or prepare something and change nothing on the page.
 const NO_REACTION = /^this\.(?:get|getLookupValue|Ext\..+|Terrasoft\..+|log|is[A-Z]\w*)$/;
 
-// The hook's readings, the effective layer first, down to the one that does not call the layer below it.
-function hookReadings(bodies) {
-  const readings = [];
+// The hook's calls, the effective layer first, down to the one that does not call the layer below it.
+function hookCalls(bodies) {
+  const calls = [];
   for (const fn of bodies) {
     const reading = new HookReader(fn).read();
-    readings.push(reading);
-    if (!reading.callsParent) return { readings, reachesBase: false };
+    calls.push(...reading.calls);
+    if (!reading.callsParent) return { calls, reachesBase: false };
   }
-  return { readings, reachesBase: true };
+  return { calls, reachesBase: true };
 }
-const property = (node, key) => node?.properties?.find((p) => staticPropKey(p) === key)?.value ?? null;
 // `details: { X: { subscriber } }` → X's reaction: the method it names, or the calls of its function.
 function subscriberCalls(node) {
   if (isFnNode(node)) return new HookReader({ ...node, params: [] }).read().calls.map((c) => c.name);
-  const method = literalOf(property(node, "methodName"));
+  const method = literalString(propValue(node, "methodName"));
   return method ? [method] : [];
 }
-function subscribersOf(pages) {
+function subscribersOf(layerDetails) {
   const byKey = new Map();
-  for (const { details } of pages) {
+  for (const details of layerDetails) {
     for (const p of details?.properties || []) {
-      const subscriber = property(p.value, "subscriber");
+      const subscriber = propValue(p.value, "subscriber");
       if (subscriber) byKey.set(staticPropKey(p), subscriberCalls(subscriber));
     }
   }
   return byKey;
 }
 
-// The details whose changed rows the page's own code reacts to: `[{ element, schema, entity, any, calls }]`. `layers` —
+// The details whose changed rows the page's own code reacts to: `[{ schema, entity, any, calls }]`. `layers` —
 // the page's schemas from the base up; `details` — the details the page shows. `any` marks a detail the page reacts to
 // only because it reacts to every one.
 export function rowChangesOf(layers, details) {
-  const pages = (layers || []).filter((l) => typeof l?.src === "string" && !isPlatformPage(l.moduleName)).map((l) => schemaNodesOf(l.src)).filter(Boolean);
-  const bodies = pages.map((p) => p.methods.get(CLASSIC_HOOK)).filter(isFnNode).reverse();
-  const { readings, reachesBase } = hookReadings(bodies);
-  const calls = readings.flatMap((r) => r.calls);
-  const subscribers = reachesBase ? subscribersOf(pages) : new Map();
+  if (!details.length) return [];
+  const page = pageCodeOf(layers);
+  const { calls, reachesBase } = hookCalls((page.methods.get(CLASSIC_HOOK) || []).filter(isFnNode));
+  const subscribers = reachesBase ? subscribersOf(page.details) : new Map();
   return details.flatMap(({ element, detailSchema, entity }) => {
     const own = calls.filter(({ scope }) => (scope.names ? scope.names.includes(detailSchema) : !scope.except.includes(detailSchema)));
     const subscribed = subscribers.get(element) || [];
     const names = [...new Set([...own.map((c) => c.name), ...subscribed])];
     const any = !subscribed.length && own.every((c) => !c.scope.names && !c.scope.except.length);
-    return names.length ? [{ element, schema: detailSchema, entity: entity || null, any, calls: names }] : [];
+    return names.length ? [{ schema: detailSchema, entity: entity || null, any, calls: names }] : [];
   });
 }
 // The details of the change set, the ones that became a standard Freedom feature included.
@@ -216,19 +213,18 @@ function reactionsOf(changes) {
 }
 const subjectOf = (r, esc) => (r.key === "any" ? `any of ${codes(r.schemas, esc)}` : code(esc(r.schemas[0])));
 
-// The plan's section, over every page of the run: `pages` — `[{ label, changes }]`.
+// The plan's section, over every page of the run that reacts to a detail: `pages` — `[{ label, found }]`.
 export function rowChangePlanLines(pages, esc) {
-  const reacting = pages.filter((p) => p.changes?.length);
-  if (!reacting.length) return [];
+  if (!pages.length) return [];
   return ["### Pages that recalculate when a row of a list changes",
     `Classic tells the page about each saved, added or deleted row (${code(CLASSIC_HOOK)}, or the detail's ${code("subscriber")}). The Freedom page handles ${code(EVENT_REQUEST)} for the list's data source and ${code(DELETE_REQUEST)} for the list's toolbar, a list edited in place also ${code(SAVE_ROWS_REQUEST)} and ${code(SAVE_PAGE_REQUEST)}, and the run checks each action live (${RECIPE}):`,
-    ...reacting.flatMap(({ label, changes }) => reactionsOf(changes).map((r) =>
+    ...pages.flatMap(({ label, found }) => reactionsOf(found).map((r) =>
       `- ${esc(label)}: a changed row of ${subjectOf(r, esc)} calls ${codes(r.calls, esc)} in ${code(CLASSIC_HOOK)} or a ${code("subscriber")}`)),
     ""];
 }
 
 export function rowChangeRows(changes, pageKey, esc) {
-  return reactionsOf(changes || []).flatMap((r) => {
+  return reactionsOf(changes).flatMap((r) => {
     const evidence = `rowChange:${pageKey}:${r.key}`;
     return [
       { deliverableId: `row-change:${r.key}`, label: `[row change] the page reacts to a changed row of ${subjectOf(r, esc)}, as Classic does in ${codes(r.calls, esc)}`,
@@ -256,10 +252,10 @@ function handlerCode(bodies, ctx) {
 function namesOfValue(value, ctx) {
   const text = [...ctx.modules.values()].join("\n");
   const literal = String.raw`["'\`]${reEsc(value)}["'\`]`;
-  return [...text.matchAll(new RegExp(String.raw`([A-Za-z_$][\w$]*)\s*[=:]\s*${literal}`, "g"))].map((m) => m[1]);
+  return [...text.matchAll(new RegExp(String.raw`(${IDENT})\s*[=:]\s*${literal}`, "g"))].map((m) => m[1]);
 }
-const saysWord = (text, word) => new RegExp(String.raw`(?<![\w$])${reEsc(word)}(?![\w$])`).test(text);
-const names = (text, source, ctx) => [source, ...namesOfValue(source, ctx)].some((word) => saysWord(text, word));
+const saysWord = (text, word) => new RegExp(String.raw`${NOT_IN_WORD}${reEsc(word)}(?![\w$])`).test(text);
+const saysValue = (text, source, ctx) => [source, ...namesOfValue(source, ctx)].some((word) => saysWord(text, word));
 
 // The page's data sources over one of the objects, the page's own record left out.
 function listSources(ctx, entities) {
@@ -270,9 +266,8 @@ function listSources(ctx, entities) {
 
 // The attributes of the page's lists over `sources` whose rows are edited in the list itself.
 function listsEditedInPlace(ctx, sources) {
-  const attributes = plainObject(plainObject(ctx.page?.viewModelConfig).attributes);
   return (ctx.ops || []).filter((o) => o.editable && isStr(o.items)).map((o) => o.items.replace(/^\$/, ""))
-    .filter((name) => sources.includes(plainObject(attributes[name]?.modelConfig).path));
+    .filter((name) => sources.includes(ctx.vmAttributes?.[name]?.modelConfig?.path));
 }
 // The changes the platform sends no event for: `[{ request, by, says }]` — the request that makes the change, how the
 // user makes it, and the words one of which its handler has to say.
@@ -286,14 +281,15 @@ const unfiledNote = ([module], esc) => (module ? `; the handler reaches module $
 // What is missing for one change without an event, null when a handler answers it.
 function unanswered({ request, by, says }, entries, ctx, esc) {
   const { text, missing } = handlerCode(entries.get(request) || [], ctx);
-  if (says.some((word) => names(text, word, ctx))) return null;
+  if (says.some((word) => saysValue(text, word, ctx))) return null;
   return `${by} sends no event, and no handler of ${code(request)} names ${codes(says, esc)}${unfiledNote(missing, esc)}`;
 }
 
 function resolveRowChangeVk(vk, ctx, { absentEntry, esc }) {
   if (ctx.entryAbsent) return absentEntry(ctx, "the handler of a changed row");
   if (ctx.page === false) return [MISSING, "the page is reported as NOT BUILT, so it reacts to nothing", "missing"];
-  const entries = handlerEntriesByRequest(ctx.handlersSrc);
+  if (ctx._handlerEntries === undefined) ctx._handlerEntries = handlerEntriesByRequest(ctx.handlersSrc);
+  const entries = ctx._handlerEntries;
   if (!entries) return open("the handler of a changed row not checked: the page entry carries no readable `handlers` — pass get-page's bundle whole");
   const sources = listSources(ctx, vk.entities);
   const wanted = sources.length ? codes(sources, esc) : `a list over ${codes(vk.entities.filter(Boolean), esc) || "the detail's object"}`;
@@ -303,7 +299,7 @@ function resolveRowChangeVk(vk, ctx, { absentEntry, esc }) {
   const unfiled = unfiledNote(missing, esc);
   if (!sources.length) return open(`the page's \`modelConfig\` carries no data source for ${wanted}, so the handler was not matched to it`);
   if (!saysWord(text, "modelName")) return open(`the handler of ${code(EVENT_REQUEST)} does not look at ${code("modelName")}: it also runs for the page's own record, and writing the total calls it again — answer ${wanted} only${unfiled}`);
-  const answered = sources.filter((s) => names(text, s, ctx));
+  const answered = sources.filter((s) => saysValue(text, s, ctx));
   if (!answered.length) return open(`the handler of ${code(EVENT_REQUEST)} does not name ${wanted} (${RECIPE})${unfiled}`);
   const left = changesWithoutEvent(ctx, answered).map((change) => unanswered(change, entries, ctx, esc)).filter(Boolean);
   if (left.length) return open(`${left.join("; ")} (${RECIPE})`);
@@ -312,10 +308,11 @@ function resolveRowChangeVk(vk, ctx, { absentEntry, esc }) {
 
 const known = (v) => v !== undefined && v !== null && v !== "";
 const same = (a, b) => String(a) === String(b);
-// What is wrong with one action of the record: `{ open }`, `{ failed }`, or nothing.
+// What is wrong with one action of the record: `{ open }`, `{ failed }`, or nothing; `{ ruledOut }` when it does not apply.
+// The edit in the list is asked for only when the page offers it, so it cannot be ruled out.
 function actionProblem(action, record) {
   const r = plainObject(record?.[action]);
-  if (isStr(r.notApplicable)) return {};
+  if (isStr(r.notApplicable) && action !== EDIT_IN_LIST) return { ruledOut: true };
   if (!["before", "page", "database"].every((k) => known(r[k]))) return { open: action };
   if (!same(r.page, r.database)) return { failed: `${action}: the page shows ${r.page}, the database holds ${r.database}` };
   return same(r.before, r.database) ? { failed: `${action}: the value stayed ${r.before}` } : {};
@@ -330,7 +327,7 @@ function resolveRowChangeCheckVk(vk, ctx, { esc }) {
   const left = problems.map((p) => p.open).filter(Boolean);
   if (left.length) return open(`not checked live: ${left.join(", ")} — make each one the first action after opening the page, and ${shape}`);
   if (!isStr(record.attribute)) return open(`the record names no ${code("attribute")} — ${shape}`);
-  if (actions.every((a) => isStr(plainObject(record[a]).notApplicable))) return open(`every action is recorded as not applicable, so nothing was checked — ${shape}`);
+  if (problems.every((p) => p.ruledOut)) return open(`every action is recorded as not applicable, so nothing was checked — ${shape}`);
   return [DONE, `${code(esc(record.attribute))} was recalculated on the page and in the database after each action`, "ok"];
 }
 export const ROW_CHANGE_VK_RESOLVERS = Object.freeze([["rowchange", resolveRowChangeVk], ["rowchangecheck", resolveRowChangeCheckVk]]);
