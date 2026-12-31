@@ -284,7 +284,8 @@ about the list. Whenever a check clicks such an action, compare the rows on the 
 The same rows must be there, with the changed values. A row that stops matching the list's own filter may leave the
 list: that is not a defect. Any other missing row is one. It depends on timing, so one passing click does not clear a
 page whose code reloads a list after writing its rows. Fix it as the clio guide `page-schema-code-architecture` says
-for a bulk action, then check again. Record both row counts in the task's `Browser checks:` line.
+for a bulk action, then check again. `--verify` reports the code form of it on the `list-reload-after-row-update` row.
+Record both row counts in the task's `Browser checks:` line.
 
 ## The three failures worth suspecting first
 

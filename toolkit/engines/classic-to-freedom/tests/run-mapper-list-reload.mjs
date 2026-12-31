@@ -72,6 +72,13 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
     ["the object and the list are constants", inForm(`const model = await sdk.Model.create(ITEM);\n${UPDATE}\n${send(load("ITEMS"))}`, `const ITEM = "UsrDocItem"; const ITEMS = "ItemsDS";`)],
     ["the model is created in the call", inForm(`await (await sdk.Model.create("UsrDocItem")).update({ UsrIsActive: false }, ${BY_ID});\n${RELOAD}`)],
     ["one of the lists a loop reloads", inForm(`${EACH_ROW}\nfor (const name of ["NotesDS", "ItemsDS"]) { ${send(load("name"))} }`)],
+    ["the request holds a key of the run's own", inForm(`${EACH_ROW}\n${send(load(`"ItemsDS"`, `config: { loadType: "reload" }, [FLAG]: true`))}`, `const FLAG = "usrSkipTotals";`)],
+    ["the list is the page's primary data source", reloads({ main: { ...page(), schemaName: "UsrDoc_ListPage", deps: JSON.stringify(["@creatio-devkit/common", "UsrDoc_ListPageModule"]), ...pageModel({ PDS: "UsrDocItem" }, ["PDS"]) } }, { UsrDoc_ListPageModule: define("UsrDoc_ListPageModule", [], "", `async function act(request) {\n${EACH_ROW}\n${send(load(`"PDS"`))}\n}`, "{ act }") })],
+    ["the page model is source text", inForm(`${EACH_ROW}\n${RELOAD}`, "", { modelConfig: JSON.stringify(DOC_MODEL.modelConfig), viewModelConfig: JSON.stringify(DOC_MODEL.viewModelConfig) })],
+    ["a list of the updating promises is awaited first", inForm(`${MODEL}\nconst writes = ids.map((id) => model.update({ UsrIsActive: false }, ${BY_ID}));\nawait Promise.all(writes);\n${RELOAD}`)],
+    ["a `finally` reloads what the `try` updated", inForm(`try { ${EACH_ROW} return; } finally { ${RELOAD} }`)],
+    ["one case of a `switch` updates", inForm(`switch (request.kind) { case "one": ${EACH_ROW} break; default: break; }\n${RELOAD}`)],
+    ["a helper runs the update it is given", inForm(`await guarded(async () => { ${EACH_ROW} });\n${RELOAD}`, `async function guarded(work) { try { await work(); } catch (e) { report(e); } }`)],
     ["the update is one branch and the reload follows both", inForm(`if (ids.length) { ${EACH_ROW} }\n${RELOAD}`)],
   ], once);
 
@@ -104,9 +111,13 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
     ["the record the page shows is updated, not a list", inForm(`const model = await sdk.Model.create("UsrDoc");\n${UPDATE}\n${send(load(`"PDS"`))}`)],
     ["the update and the reload are two branches", inForm(`if (request.all) { ${EACH_ROW} } else { ${RELOAD} }`)],
     ["the branch with the update returns", inForm(`if (ids.length) { ${EACH_ROW} return; }\n${RELOAD}`)],
+    ["the updating path returns through a `finally`", inForm(`try { if (request.all) { ${EACH_ROW} return; } } finally { done(); }\n${RELOAD}`)],
     ["the list is reloaded only when the update fails", inForm(`try { ${EACH_ROW} } catch (e) { ${RELOAD} }`)],
     ["the update sits in a function nobody calls here", inForm(RELOAD, DEACTIVATE)],
     ["the next rows are loaded, not the whole list", inForm(`${EACH_ROW}\n${send(load(`"ItemsDS"`, `config: { loadType: "load" }`))}`)],
+    ["a shared module reloads the primary data source, which every page names the same", reloads({ main: { ...page("await shared.log(request);"), ...pageModel({ PDS: "UsrDocItem" }, ["PDS"]) } }, { ...formModule(""), [SHARED]: define(SHARED, [], "", `async function post(request) {\n${EACH_ROW}\n${send(load(`"PDS"`))}\n}`, "{ post }") })],
+    ["the request says no load type", inForm(`${EACH_ROW}\n${send(load(`"ItemsDS"`, "config: { useLastLoadParameters: true }"))}`)],
+    ["another case of the `switch` reloads", inForm(`switch (request.kind) { case "one": ${EACH_ROW} break; default: ${RELOAD} }`)],
     ["explicit parameters choose the rows", inForm(`${EACH_ROW}\n${send(load(`"ItemsDS"`, `config: { loadType: "reload" }, parameters: [filter]`))}`)],
     ["another object's `update`", inForm(`await new sdk.SysSettingsService().update({ code: "UsrLast", value: 1 });\n${RELOAD}`)],
     ["rows are only read", inForm(`${MODEL}\nconst rows = await model.load({ attributes: ["Id"] });\n${RELOAD}`)],
@@ -145,7 +156,7 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
 
   // ---- the verify row ----
   const table = (body) => renderVerify(result, opts, { pages: { main: { ...page(), parentSchemaName: "PageWithTabsFreedomTemplate", viewConfig: { items: [] },
-    validators: "{}", converters: "{}", body: "body-clean" } }, modules: formModule(body, DEACTIVATE) }).markdown;
+    validators: "{}", converters: "{}", body: "body-clean" } }, modules: { ...formModule(body, DEACTIVATE), [SHARED]: define(SHARED, [], "", "", "{}") } }).markdown;
   const row = (md) => md.split("\n").find((l) => l.includes(`[code-quality] ${RULE} —`)) || "";
   const bad = row(table(`await deactivateItems(ids);\n${RELOAD}`)), good = row(table("await deactivateItems(ids);"));
   check("list reload (verify): the reload after the update blocks its Code quality row, and the action without it closes the row",
