@@ -47,13 +47,13 @@ const unwrapped = (node) => (node?.type === "ChainExpression" ? node.expression 
 
 // Reads one hook body: every call it makes on the page, with the details it is made for.
 class HookReader {
+  calls = [];
+  callsParent = false;
   constructor(fn) {
     const [param] = fn.params;
     this.detail = param?.type === "Identifier" ? param.name : null;
     // The variables that hold a name of the detail: taken off the parameter, or assigned from it.
     this.nameVars = new Set((param?.type === "ObjectPattern" ? param.properties : []).map((p) => p.value?.name).filter(Boolean));
-    this.calls = [];
-    this.callsParent = false;
     this.body = fn.body;
   }
   read() {

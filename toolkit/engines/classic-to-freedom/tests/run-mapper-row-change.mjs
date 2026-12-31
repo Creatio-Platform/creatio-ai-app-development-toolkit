@@ -4,33 +4,46 @@
 // run to a live check of each action. The recorded build compares the list with what it remembers of it.
 // Imported and run by `run-mapper.mjs`, which hands it its `check`.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import vm from "node:vm";
+import { pathToFileURL } from "node:url";
 import { rowChangesOf } from "../engine/row-change.mjs";
 import { handlerEntriesByRequest } from "../../_page-quality/engine/bundle.mjs";
 
 const TRIED_PAGE = "UsrRowChange_FormPage";
+// Loads what a Creatio schema passes to `define`: the source becomes a real ES module under the OS temp dir and is
+// imported, so this file runs no code from a string.
+async function definedBy(source) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "row-change-"));
+  try {
+    const file = path.join(dir, "schema.mjs");
+    fs.writeFileSync(file, `const window = {};\nlet defined;\nconst define = (_name, _deps, factory) => { defined = factory; };\n${source}\nexport default defined;\n`);
+    return (await import(pathToFileURL(file).href)).default;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
 // Runs the handlers of the page tried on a stand the way the platform does: they carry the page's scope, so only a
 // request sent with that scope reaches them. The answer is a function: a request → the totals the page wrote.
-function triedPageRunner(source, rowsOfRecord) {
+async function triedPageRunner(source, rowsOfRecord) {
   const written = [];
-  let handlers = [];
   const process = async (request) => {
     const chain = handlers.filter((h) => h.request === request.type && request.scopes?.includes(TRIED_PAGE));
     const from = (i) => (chain[i] ? { handle: (r) => chain[i].handler(r, from(i + 1)) } : { handle: async () => true });
     return from(0).handle(request);
   };
   class FilterGroup {
-    addSchemaColumnFilterWithParameter() {}
+    addSchemaColumnFilterWithParameter(_type, _column, value) { this.parent = value; }
     addSchemaColumnInFilterWithParameters(_type, _column, ids) { this.ids = ids; }
   }
   const load = async ({ parameters }) => {
-    const { ids } = parameters[0].value;
+    const { ids, parent } = parameters[0].value;
+    if (parent !== "parent") return [];
     return ids ? rowsOfRecord.filter((r) => ids.includes(r.Id)) : [{ ...rowsOfRecord[0], Total: 30 }];
   };
   const sdk = { FilterGroup, ComparisonType: {}, AggregationFunction: {}, ModelParameterType: {}, HandlerChainService: { instance: { process } },
     Model: { create: async () => ({ load, update: async (values) => { written.push(...Object.keys(values)); } }) } };
-  vm.runInNewContext(source, { window: {}, define: (_name, _deps, page) => { handlers = page(sdk).handlers; } });
+  const { handlers } = (await definedBy(source))(sdk);
   return async (request, context = {}) => {
     written.length = 0;
     await process({ scopes: [TRIED_PAGE], ...request, $context: { Id: "parent", set: async () => {}, ...context } });
@@ -107,9 +120,11 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
   const RECALCULATE = "await contractPage.recalculateAmountOnItemsChange(request);";
   const RECIPE = `if (request.modelName === "${SOURCE}") { ${RECALCULATE} }`;
   const DELETE = `if (result && request.dataSourceName === "${SOURCE}") { ${RECALCULATE} }`;
-  const handlers = (byRequest) => `[${Object.entries(byRequest).map(([request, body]) =>
-    `{ request: "${request}", handler: async (request, next) => { const result = await next?.handle(request); ${body} return result; } }`).join(", ")}]`;
-  const page = (handler, request = "crt.HandleModelEventRequest", more = { "crt.DeleteRecordsRequest": DELETE }) =>
+  const handlerOf = ([request, body]) =>
+    `{ request: "${request}", handler: async (request, next) => { const result = await next?.handle(request); ${body} return result; } }`;
+  const handlers = (byRequest) => `[${Object.entries(byRequest).map(handlerOf).join(", ")}]`;
+  const DELETE_HANDLED = { "crt.DeleteRecordsRequest": DELETE };
+  const page = (handler, request = "crt.HandleModelEventRequest", more = DELETE_HANDLED) =>
     ({ ...recorded, handlers: handlers({ [request]: handler, ...more }) });
 
   holds("the recorded build that compares the list with a remembered one stays open", row(HANDLER, recorded, { modules }), OPEN, "crt.HandleModelEventRequest", "`MbContractItemDS`");
@@ -149,7 +164,7 @@ export async function runRowChangeChecks({ check, runMigration, renderVerify, ch
     grid("Items", true));
   holds("the handlers that kept the total right on a stand close it", row(HANDLER, triedPage("crt.HandleModelEventRequest", ...Object.keys(EDITS)), {}), CLOSED);
   holds("the handlers that lost changes on a stand leave it open", row(HANDLER, triedPage("crt.LoadDataRequest", "crt.HandleViewModelAttributeChangeRequest"), {}), OPEN, "crt.HandleModelEventRequest");
-  const written = triedPageRunner(triedSource, [{ Id: "own", UsrTotal: 30 }]);
+  const written = await triedPageRunner(triedSource, [{ Id: "own", UsrTotal: 30 }]);
   const writes = async (title, request, expected, context) => reads(`the tried page: ${title}`, await written(request, context), expected);
   const rowEvent = (type, id, modelName = "ItemsDS") => ({ type: "crt.HandleModelEventRequest", modelName,
     modelEvent: { type, modelId: "not the row's Id", payload: { primaryAttributesValues: [[{ name: "Id", value: id }]] } } });
