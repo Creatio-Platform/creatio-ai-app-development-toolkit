@@ -43,13 +43,11 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
     const result = await next?.handle(request); await contractPage.refreshAfterProcess(request); return result; } }`;
   const REFRESH = `async function refreshAfterProcess(request) {
     const {$context} = request;
-    if (!(await $context.MbProcessStarted)) { return; }
-    await $context.set("MbProcessStarted", false);
+    if (!(await $context.MbProcessStarted) || (await $context.HasUnsavedData)) { return; }
     await sdk.HandlerChainService.instance.process({ type: "crt.LoadDataRequest", refreshDataConfig: {mode: "RefreshAll"}, $context, scopes: [...request.scopes] });
   }
   async function startApproval(request) {`;
-  const saved = edit(formSrc, "saveAtProcessStart: false", "saveAtProcessStart: true");
-  const refreshing = edit(edit(saved, "async function startApproval(request) {", REFRESH), "startApproval,", "startApproval,\n\t\trefreshAfterProcess,");
+  const refreshing = edit(edit(formSrc, "async function startApproval(request) {", REFRESH), "startApproval,", "startApproval,\n\t\trefreshAfterProcess,");
   const DB_READ = `async function canStartApproval($context) {
     const model = await sdk.Model.create("MbContract");
     const [row] = await model.load({attributes: ["MbApproved"], parameters: [{type: sdk.ModelParameterType.PrimaryColumnValue, value: await $context.Id}]});
@@ -70,25 +68,20 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
   const unfiled = onlySource({ [AMOUNT]: amountSrc });
   check("process return: with the page's module not filed the row stays open and names the source to add",
     () => /⚠ verify/.test(unfiled) && unfiled.includes(`reads/modules/${FORM}.js`), () => unfiled);
-  const loses = verify(built(edit(rereading, "saveAtProcessStart: true", "saveAtProcessStart: false"), withHandler(RESUME)), RETURN);
-  check("process return: a reload after a start that does not save the record stays open — it drops the user's edits",
-    () => /⚠ verify/.test(loses) && /saveAtProcessStart: true/.test(loses), () => loses);
-  const looks = edit(rereading, "saveAtProcessStart: true", "saveAtProcessStart: false").replace('if (!(await $context.MbProcessStarted)) { return; }', 'if (await $context.HasUnsavedData) { return; }');
-  check("process return: a resume handler that looks at the unsaved-changes flag needs no save at the start",
-    () => /✅ Done/.test(verify(built(looks, withHandler(RESUME)), RETURN)));
+  const NO_FLAG = "if (!(await $context.MbProcessStarted)) { return; }";
+  const reloading = (first) => verify(built(edit(rereading, "if (!(await $context.MbProcessStarted) || (await $context.HasUnsavedData)) { return; }", first), withHandler(RESUME)), RETURN);
+  const loses = reloading(NO_FLAG);
+  check("process return: a reload that does not look at the unsaved-changes flag stays open — it drops the user's edits",
+    () => /⚠ verify.*HasUnsavedData/.test(loses), () => loses);
+  const savesAtStart = verify(built(edit(edit(rereading, " || (await $context.HasUnsavedData)", ""), "saveAtProcessStart: false", "saveAtProcessStart: true"), withHandler(RESUME)), RETURN);
+  check("process return: a save at the start does not protect the edits made before a later return, so the flag is still owed",
+    () => /⚠ verify.*HasUnsavedData/.test(savesAtStart), () => savesAtStart);
   const otherLoad = { ...page, handlers: edit(page.handlers, "[", `[ { request: "crt.HandleViewModelInitRequest", handler: async (request, next) => {
     await next?.handle(request); await contractPage.refreshAfterProcess(request); } },`) };
   check("process return: a reload some other handler sends does not close the row", () => /⚠ verify/.test(verify(built(rereading, otherLoad), RETURN)));
-  const clears = edit(rereading, "saveAtProcessStart: true", "saveAtProcessStart: false");
-  const clearing = (write) => verify(built(edit(clears, 'await $context.set("MbProcessStarted", false);', write), withHandler(RESUME)), RETURN);
-  check("process return: a resume handler that only resets the unsaved-changes flag still drops the edits",
-    () => ['await $context.set("HasUnsavedData", false);', '$context.attributes["HasUnsavedData"] = false;', "$context.HasUnsavedData = false;"].every((w) => /⚠ verify.*saveAtProcessStart/.test(clearing(w)))
-      && /✅ Done/.test(clearing('if ($context.attributes["HasUnsavedData"] === true) { return; }')), () => clearing('await $context.set("HasUnsavedData", false);'));
-  const unread = { ...withHandler(RESUME) };
-  unread.handlers = edit(unread.handlers, "[", '[ { request: "usr.Other", handler: async (request) => { await other.start(request); } },');
-  unread.deps = edit(unread.deps, "[", '["UsrOtherModule", '); unread.args = edit(unread.args, "(", "(other, ");
-  check("process return: a handler that reaches a module whose source is not filed keeps the row open and names it — it may start a process without saving",
-    () => /⚠ verify.*reads\/modules\/UsrOtherModule\.js/.test(verify(built(rereading, unread), RETURN)), () => verify(built(rereading, unread), RETURN));
+  check("process return: a resume handler that only sets the unsaved-changes flag still drops the edits",
+    () => ['await $context.set("HasUnsavedData", false);', '$context.attributes["HasUnsavedData"] = false;', "$context.HasUnsavedData = false;"].every((w) => /⚠ verify.*HasUnsavedData/.test(reloading(`${NO_FLAG} ${w}`)))
+      && /✅ Done/.test(reloading('if ($context.attributes["HasUnsavedData"] === true) { return; }')), () => reloading(`${NO_FLAG} $context.HasUnsavedData = false;`));
   const commented = edit(rereading, 'await sdk.HandlerChainService.instance.process({ type: "crt.LoadDataRequest"', '// type: "crt.LoadDataRequest"\n await noop({ kind: "none"');
   check("process return: a reload named only in a comment does not close the row", () => /⚠ verify/.test(verify(built(commented, withHandler(RESUME)), RETURN)));
   const idle = verify(built(edit(rereading, 'type: "crt.RunBusinessProcessRequest"', 'type: "usr.OtherRequest"'), withHandler(RESUME)), RETURN);
@@ -97,24 +90,32 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
     () => [{}, { pages: { main: { ...page, handlers: undefined } } }].every((p) => /⚠ verify/.test(verify(p, RETURN))));
 
   // ---- a button that fires the run request itself: the page's own handler of that request takes part in the start
-  const button = { name: "StartApprovalButton", type: "crt.Button", clicked: { request: "crt.RunBusinessProcessRequest", params: { processName: PROCESS, saveAtProcessStart: true } } };
+  const button = { name: "StartApprovalButton", type: "crt.Button", clicked: { request: "crt.RunBusinessProcessRequest", params: { processName: PROCESS } } };
   const direct = (handlers) => ({ pages: { main: { schemaName: "UsrDirect", viewConfig: [button], handlers } } });
   const INLINE_RESUME = `{ request: "crt.HandleViewModelResumeRequest", handler: async (request, next) => { await next?.handle(request);
+    if (await request.$context.HasUnsavedData) { return; }
     await sdk.HandlerChainService.instance.process({ type: "crt.LoadDataRequest", refreshDataConfig: {mode: "RefreshAll"}, $context: request.$context }); } }`;
   const RUN_CHECK = `{ request: "crt.RunBusinessProcessRequest", handler: async (request, next) => { const model = await sdk.Model.create("MbContract");
     const [row] = await model.load({attributes: ["MbApproved"]}); if (row.MbApproved) { return; } return next?.handle(request); } }`;
-  check("process return: a button that fires the run request itself is held to the same reload, and its saveAtProcessStart is read from the view config",
+  check("process return: a button that fires the run request itself is held to the same reload",
     () => /⚠ verify/.test(verify(direct("[]"), RETURN)) && /✅ Done/.test(verify(direct(`[${INLINE_RESUME}]`), RETURN)),
     () => [verify(direct("[]"), RETURN), verify(direct(`[${INLINE_RESUME}]`), RETURN)]);
   check("process start check: a button's start is guarded by the page's own handler of the run request",
     () => /⚠ verify/.test(verify(direct(`[${INLINE_RESUME}]`), GUARD)) && /✅ Done/.test(verify(direct(`[${RUN_CHECK}]`), GUARD)),
     () => [verify(direct(`[${INLINE_RESUME}]`), GUARD), verify(direct(`[${RUN_CHECK}]`), GUARD)]);
 
-  const second = { ...button, name: "OtherButton", clicked: { request: "crt.RunBusinessProcessRequest", params: { processName: "MbOther" } } };
-  const twoButtons = direct(`[${INLINE_RESUME}]`);
-  twoButtons.pages.main.viewConfig = [button, second];
-  check("process return: with two buttons, one that saves at the start does not answer for the one that does not",
-    () => /⚠ verify.*saveAtProcessStart/.test(verify(twoButtons, RETURN)), () => verify(twoButtons, RETURN));
+  // ---- the recipe the build copies
+  const guide = fs.readFileSync(path.join(FIX, "..", "..", "..", "..", "skills", "classic-to-freedom-migration", "references", "process-page.md"), "utf8");
+  const [recipeStart, recipeReturn] = guide.split("### Returning from the process page")[1].split("```js")[1].split("```")[0].split("// in the handler of crt.HandleViewModelResumeRequest");
+  const recipePage = (start, back) => ({ pages: { main: { schemaName: "UsrRecipe", viewConfig: [], deps: '["UsrStart"]', args: "(starts)", handlers: `[
+    { request: "usr.StartApproval", handler: async (request) => { await starts.startApproval(request); } },
+    { request: "crt.HandleViewModelResumeRequest", handler: async (request, next) => { //${back} } }]` } },
+    modules: { UsrStart: `define("UsrStart", ["@creatio-devkit/common"], function(sdk) { ${start} return { startApproval }; });` } });
+  check("process return: the recipe of the migration guide closes the reload row and the database read row",
+    () => [RETURN, GUARD].every((row) => /✅ Done/.test(verify(recipePage(recipeStart, recipeReturn), row))), () => [RETURN, GUARD].map((row) => verify(recipePage(recipeStart, recipeReturn), row)));
+  const at = (text) => recipeStart.indexOf(text);
+  check("process return: the recipe saves the record before it reads it, and reads it before it starts the process",
+    () => at("crt.SaveRecordRequest") > 0 && at("crt.SaveRecordRequest") < at("model.load") && at("model.load") < at("crt.RunBusinessProcessRequest"), () => recipeStart);
 
   // ---- the values the Classic code checks are read from the database
   check("process start check: the plan names the value the Classic start checks, and what the page reloads",
@@ -185,6 +186,11 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
     "a load before the request": inHandler(`${LOAD} if (row.MbApproved) { return; } ${SEND}`),
     "a load in a `try` before the request": inHandler(`let row; try { ${LOAD.replace("const [row]", "[row]")} } catch (e) { return; } if (row.MbApproved) { return; } ${SEND}`),
     "a load in the condition around the request": inHandler(`const isApproved = async () => { ${LOAD} return row.MbApproved; }; if (request.a && !(await isApproved())) { ${SEND} }`),
+    "a load in the left operand of `||`": inHandler(`const read = async () => { ${LOAD} return row; }; if ((await read()).MbApproved || request.a) { return; } ${SEND}`),
+    "a load behind `||` in an exit condition, which is false when the request is sent": inHandler(`const read = async () => { ${LOAD} return row; }; if (request.a || (await read()).MbApproved) { return; } ${SEND}`),
+    "a load behind `||` before the `else` that sends": inHandler(`const read = async () => { ${LOAD} return row; }; if (request.a || (await read()).MbApproved) { request.b = 1; } else { ${SEND} }`),
+    "a load behind a negated `&&` in an exit condition": inHandler(`const read = async () => { ${LOAD} return row; }; if (!(request.a && !(await read()).MbApproved)) { return; } ${SEND}`),
+    "a load in the left operand of the request": inHandler(`const isFree = async () => { ${LOAD} return !row.MbApproved; }; (await isFree()) && (${SEND.replace(";", "").replace(/;$/, "")});`),
     "a load whose callback sends the request": inHandler(`const model = await sdk.Model.create("MbContract"); return model.load({attributes: ["MbApproved"]}).then(async ([row]) => { if (!row.MbApproved) { ${SEND} } });`),
     "a load in one module function before another one sends": inModule(`async function read() { ${LOAD} return row; } async function send() { ${SEND} }
       async function start() { if ((await read()).MbApproved) { return; } await send(); } return { start };`),
@@ -195,6 +201,13 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
     "a load after the call that sends the request": inModule(`async function send() { ${SEND} } async function start() { await send(); ${LOAD} } return { start };`),
     "a load in the other branch": inHandler(`if (request.a) { ${LOAD} } else { ${SEND} }`),
     "a load only one branch makes": inHandler(`if (request.a) { ${LOAD} if (row.MbApproved) { return; } } ${SEND}`),
+    "a load behind `&&`": inHandler(`const read = async () => { ${LOAD} return row; }; request.a && (await read()); ${SEND}`),
+    "a load behind `||`": inHandler(`const read = async () => { ${LOAD} return row; }; request.a || (await read()); ${SEND}`),
+    "a load an `&&` in the exit condition may skip": inHandler(`const read = async () => { ${LOAD} return row; }; if (request.a && (await read()).MbApproved) { return; } ${SEND}`),
+    "a load behind `||` in the condition around the request": inHandler(`const read = async () => { ${LOAD} return row; }; if (request.a || !(await read()).MbApproved) { ${SEND} }`),
+    "a load behind `||` in a condition that does not leave": inHandler(`const read = async () => { ${LOAD} return row; }; if (request.a || (await read()).MbApproved) { request.b = 1; } ${SEND}`),
+    "a load behind `??`": inHandler(`const read = async () => { ${LOAD} return row; }; const row = request.row ?? (await read()); ${SEND}`),
+    "a load behind `??=`": inHandler(`const read = async () => { ${LOAD} return row; }; let row = request.row; row ??= await read(); ${SEND}`),
     "a load nobody waits for": inHandler(`const model = await sdk.Model.create("MbContract"); model.load({attributes: ["MbApproved"]}); ${SEND}`),
     "a load in a function that is never called": inHandler(`const read = async () => { ${LOAD} }; ${SEND}`),
     "a load before one of two requests": inHandler(`if (request.a) { ${SEND} return; } ${LOAD} if (row.MbApproved) { return; } ${SEND}`),
@@ -261,6 +274,14 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
       && layered(LOWER, layer('mbRun:function(){if(this.get("MbApproved")){return;}this.callParent(arguments);}')) === "MbApproved,MbLocked");
   check("process start check: with the object's columns known, an attribute that is no column is page state and is not named",
     () => guardsOf(`mbRun:function(){if(this.get("MbApproved")||this.get("CanRun")){return;}${RUN};}`, { entityColumns: { MbApproved: { type: "Boolean" } } }) === "MbApproved");
+  const stateful = (entityColumns) => { const mf = manifest({ entityColumns, schemas: [{ pkg: "MbMigrationBench", body: `define("MbContractPage",[],function(){return{entitySchemaName:"MbContract",methods:{mbRun:function(){if(this.get("MbApproved")||this.get("IsBusy")){return;}${RUN};}},diff:[]};});` }] });
+    const result = runMigration(mf);
+    return { plan: rowsOf(result.plan, "reloads its data after").join(), row: rowsOf(renderVerify(result, checklistOpts(mf), { pages: { main: { schemaName: "UsrOne", viewConfig: [], handlers: `[${starting("usr.One", `"${PROCESS}"`, '["MbApproved"]')}]` } } }).markdown, GUARD).join() }; };
+  const unknownColumns = stateful(undefined), knownColumns = stateful({ MbApproved: { type: "Boolean" } });
+  check("process start check: with the object's columns unknown the plan and the open row say how page state leaves the row",
+    () => /IsBusy.*entityColumns/.test(unknownColumns.plan) && /⚠ verify.*IsBusy.*entityColumns/.test(unknownColumns.row), () => unknownColumns);
+  check("process start check: with the object's columns recorded the page state is gone and the read of the column closes the row",
+    () => !/IsBusy|entityColumns/.test(knownColumns.plan) && /✅ Done/.test(knownColumns.row), () => knownColumns);
   const free = runMigration(manifest({ schemas: [{ pkg: "MbMigrationBench", body: `define("MbContractPage",[],function(){return{entitySchemaName:"MbContract",methods:{mbRun:function(){${RUN};}},diff:[]};});` }] }));
   check("process start check: a start Classic does not guard owes the reload and the stand check, and no database read",
     () => free.checklist.includes(RETURN) && free.checklist.includes(STAND) && !free.checklist.includes(GUARD));

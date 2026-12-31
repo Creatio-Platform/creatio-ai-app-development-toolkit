@@ -10,7 +10,7 @@
 // the built page's code.
 
 import { parseJsExpression } from "../../_page-quality/engine/ast.mjs";
-import { code, isStr, plainObject, MISSING, VERIFY, DONE, SAVE_RECORD_REQUEST, UNSAVED_DATA_ATTRIBUTE } from "./process-page.mjs";
+import { code, isStr, plainObject, MISSING, VERIFY, DONE, UNSAVED_DATA_ATTRIBUTE } from "./process-page.mjs";
 import { handsOn, pathsTo, sendsType, unknownPath } from "./start-paths.mjs";
 
 const RUN_REQUEST = "crt.RunBusinessProcessRequest";
@@ -24,13 +24,16 @@ const RUNTIME_NAME = "the process named at runtime";
 const nameText = (p, esc) => (p.name === null ? RUNTIME_NAME : code(esc(p.name)));
 const listText = (names, esc) => names.map((n) => code(esc(n))).join(", ");
 
+// With no column list nothing tells a column of the record from page state (`IsBusy`), which no database read can hold.
+const columnsNote = (columnsUnknown) => (columnsUnknown
+  ? "a value that is page state is not in the database: record the object's columns in `entityColumns` and re-run `--plan`, and it leaves the list" : "");
 // The plan's lines under `### Processes this page starts`.
 export function processReturnPlanLines(starts, esc) {
   if (!starts.length) return [];
   return [`**Returning from the process page:** the platform shows the page again without reading its data, so the page that starts the process reloads it (${RECIPE}):`,
     ...starts.map(({ from, processes }) => {
       const guarded = processes.filter((p) => p.attributes.length);
-      const checks = guarded.map((p) => `before ${nameText(p, esc)} it reads ${listText(p.attributes, esc)} from the database, the value(s) the Classic code checks`);
+      const checks = guarded.map((p) => `before ${nameText(p, esc)} it reads ${listText(p.attributes, esc)} from the database, the value(s) the Classic code checks${p.columnsUnknown ? ` (⚠ ${columnsNote(true)})` : ""}`);
       const after = processes.map((p) => nameText(p, esc)).join(", ");
       const reload = `the ${esc(from)} reloads its data after ${after}`;
       return `- ${[reload, ...checks].join("; ")}`;
@@ -48,7 +51,7 @@ export function processReturnRows(processes, esc, { list = false } = {}) {
       vk: { type: "processreturn", list } },
     ...(guarded.length ? [{ deliverableId: "process-start-guard",
       label: `[process start] the start reads ${listText(attributes, esc)} from the database before it starts ${guarded.map((p) => nameText(p, esc)).join(", ")}`,
-      vk: { type: "processguard", guarded, names: known } }] : []),
+      vk: { type: "processguard", guarded, names: known, columnsUnknown: guarded.some((p) => p.columnsUnknown) } }] : []),
     ...processes.map((p) => ({ deliverableId: `process-start-check:${p.name ?? "runtime"}`,
       label: `[process start] stand check: start ${nameText(p, esc)} from its button on the page, complete it and look at the page again`,
       vk: { type: "processstartcheck", process: p.name, names: known, guarded: p.attributes.length > 0 } })),
@@ -89,21 +92,18 @@ const withStarts = (what, judge) => (vk, ctx, helpers) => {
 // A handler that calls a module nobody read may start a process in a way the row does not see.
 const unreadModule = (missing, { unfiledModuleText }) => [VERIFY, `${unfiledModuleText(missing[0])}: it may start a process too`, "unverified"];
 
-const SAVES_AT_START = /\bsaveAtProcessStart["']?\s*:\s*true\b/;
-// The reload overwrites what the user typed and did not save. The start keeps it by saving the record first, or the
-// resume handler looks at the page's unsaved-changes flag; setting the flag protects nothing.
+// The reload overwrites what the user typed and did not save, and the resume request also comes when the user returns
+// from any other page. So the handler looks at the page's unsaved-changes flag; setting the flag protects nothing.
 const FLAG_WRITES = [new RegExp(String.raw`\.\s*set\s*\(\s*["'\`]${UNSAVED_DATA_ATTRIBUTE}["'\`]`, "g"),
   new RegExp(String.raw`(?:\.\s*${UNSAVED_DATA_ATTRIBUTE}|\[\s*["'\`]${UNSAVED_DATA_ATTRIBUTE}["'\`]\s*\])\s*=(?!=)`, "g")];
 const looksAtFlag = (source) => FLAG_WRITES.reduce((s, write) => s.replace(write, ""), source).includes(UNSAVED_DATA_ATTRIBUTE);
-const savesFirst = (starts, helpers) => starts.every(({ sources }) => sources.some((s) => SAVES_AT_START.test(s)) || sends(sources, SAVE_RECORD_REQUEST, helpers));
-function judgeReload(vk, ctx, helpers, { starts, missing }) {
+function judgeReload(vk, ctx, helpers, { starts }) {
   const resume = helpers.reachedSources(helpers.handlerEntries(ctx).get(RESUME_REQUEST) || [], ctx);
   if (!sends(resume.sources, LOAD_REQUEST, helpers)) {
     return [VERIFY, `${starts.map((s) => s.via).join(", ")} starts a process, and no ${code(RESUME_REQUEST)} handler sends ${code(LOAD_REQUEST)}${unfiled(resume.missing, helpers)} — the page keeps the values from before the process; add the handler (${RECIPE})`, "unverified"];
   }
   if (!vk.list && !resume.sources.some(looksAtFlag)) {
-    if (missing.length) return unreadModule(missing, helpers);
-    if (!savesFirst(starts, helpers)) return [VERIFY, `the reload drops the edits the user did not save: start the process with \`saveAtProcessStart: true\` (${RECIPE})`, "unverified"];
+    return [VERIFY, `the reload drops the edits the user did not save, also when the user returns from another page: reload only when ${code(UNSAVED_DATA_ATTRIBUTE)} is false${unfiled(resume.missing, helpers)} (${RECIPE})`, "unverified"];
   }
   return [DONE, `a ${code(RESUME_REQUEST)} handler sends ${code(LOAD_REQUEST)}`, "ok"];
 }
@@ -149,7 +149,8 @@ function judgeGuard(vk, ctx, helpers, { starts, missing }) {
       return unread.length ? [`${via} starts ${nameText({ name }, esc)} without reading ${listText(unread, esc)} from the database first`] : [];
     });
   });
-  if (open.length) return [VERIFY, `${open.join("; ")}${unfiled(missing, helpers)} — the value on the page may be older than the record; wait for a load that names each value in its \`attributes\`, on every way to the request (${RECIPE})`, "unverified"];
+  const note = columnsNote(vk.columnsUnknown);
+  if (open.length) return [VERIFY, `${open.join("; ")}${unfiled(missing, helpers)} — the value on the page may be older than the record; wait for a load that names each value in its \`attributes\`, on every way to the request (${RECIPE})${note && `; ${note}`}`, "unverified"];
   if (missing.length) return unreadModule(missing, helpers);
   return [DONE, `the start reads the database before it sends ${code(RUN_REQUEST)}`, "ok"];
 }

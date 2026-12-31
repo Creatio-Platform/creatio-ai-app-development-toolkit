@@ -1,9 +1,9 @@
 // What the built page runs before it sends a request: one path per way a handler reaches the request, through the
 // page's own functions and the client modules it calls.
 //
-// Only code that runs on every such path before the request counts: an earlier statement does, the body of an `if`, of a
-// loop or of a `catch` does not, and neither does a function nobody calls. A path the walk cannot follow has no facts,
-// so what it should prove stays open. A read of the syntax tree: nothing is evaluated.
+// Only code that runs on every such path before the request counts: an earlier statement does; the body of an `if`, of a
+// loop or of a `catch`, an operand a short circuit may skip and a function nobody calls do not. A path the walk cannot
+// follow has no facts, so what it should prove stays open. A read of the syntax tree: nothing is evaluated.
 
 import { childNodesOf, isFnNode, isFunction, parseDefineModule, parseJsExpression, staticPropKey } from "../../_page-quality/engine/ast.mjs";
 import { moduleShape } from "../../_page-quality/engine/bundle.mjs";
@@ -147,13 +147,25 @@ function functionsAt(expression, unit, ctx) {
 
 // ---- the facts of code that runs ---------------------------------------------------------------------------------
 
+// The parts of a condition that ran when its value is `outcome`: all operands of an `&&` that is true or an `||` that is
+// false, else the condition, whose right operand may have been skipped.
+function ranWhen(node, outcome) {
+  if (node.type === "UnaryExpression" && node.operator === "!") return ranWhen(node.argument, !outcome);
+  const all = node.type === "LogicalExpression" && node.operator === (outcome ? "&&" : "||");
+  return all ? [node.left, node.right].flatMap((n) => ranWhen(n, outcome)) : [node];
+}
+const leaves = (n) => n.type === "ReturnStatement" || n.type === "ThrowStatement" || (n.type === "BlockStatement" && n.body.some(leaves));
+// The code after `if (test) return;` runs only when the test is false.
+const ranOfIf = ({ test, consequent }) => (leaves(consequent) ? ranWhen(test, false) : [test]);
+const SHORT_CIRCUIT_ASSIGNMENTS = new Set(["&&=", "||=", "??="]);
 // The children that run whenever the statement does; every other statement runs all of them.
 const ALWAYS_RUN = {
-  IfStatement: (n) => [n.test], ConditionalExpression: (n) => [n.test], SwitchStatement: (n) => [n.discriminant],
+  LogicalExpression: (n) => [n.left],
+  IfStatement: ranOfIf, ConditionalExpression: (n) => [n.test], SwitchStatement: (n) => [n.discriminant],
   TryStatement: (n) => [n.block, n.finalizer], ForStatement: (n) => [n.init, n.test], WhileStatement: (n) => [n.test],
   ForInStatement: (n) => [n.right], ForOfStatement: (n) => [n.right],
   // A key names what is written, not what is asked for.
-  Property: (n) => [n.value], AssignmentExpression: (n) => [n.right],
+  Property: (n) => [n.value], AssignmentExpression: (n) => (SHORT_CIRCUIT_ASSIGNMENTS.has(n.operator) ? [] : [n.right]),
 };
 const VALUE_ACCESS = new Set(["get", "set"]);
 
@@ -229,6 +241,7 @@ class Facts {
 // `before` is a linked list of the code that ran, newest first: `{ node, unit, called?, before }`.
 
 const after = (before, node, unit, called = false) => (node ? { node, unit, called, before } : before);
+const afterAll = (before, nodes, unit) => nodes.reduce((ran, node) => after(ran, node, unit), before);
 
 class PathWalk {
   constructor(ctx, isSite) { Object.assign(this, { ctx, isSite, steps: 0, paths: [], over: false, reaching: new Map() }); }
@@ -240,7 +253,7 @@ class PathWalk {
     if (this.isSite(node)) { this.paths.push({ site: node, unit, before }); return; }
     if (node.type === "FunctionDeclaration" || (node.type === "VariableDeclarator" && isFnNode(node.init))) return;
     const step = { IfStatement: this.branch, ConditionalExpression: this.branch, SwitchStatement: this.cases, TryStatement: this.attempt,
-      CallExpression: this.call, NewExpression: this.call, Identifier: this.reference, MemberExpression: this.reference }[node.type];
+      LogicalExpression: this.operands, CallExpression: this.call, NewExpression: this.call, Identifier: this.reference, MemberExpression: this.reference }[node.type];
     if (step) step.call(this, node, unit, before, within);
     else this.sequence(node.type === "Property" ? [node.value] : childNodesOf(node), unit, before, within);
   }
@@ -255,7 +268,13 @@ class PathWalk {
 
   branch({ test, consequent, alternate }, unit, before, within) {
     this.walk(test, unit, before, within);
-    for (const node of [consequent, alternate]) this.walk(node, unit, after(before, test, unit), within);
+    this.walk(consequent, unit, afterAll(before, ranWhen(test, true), unit), within);
+    this.walk(alternate, unit, afterAll(before, ranWhen(test, false), unit), within);
+  }
+
+  operands({ operator, left, right }, unit, before, within) {
+    this.walk(left, unit, before, within);
+    this.walk(right, unit, afterAll(before, operator === "??" ? [left] : ranWhen(left, operator === "&&"), unit), within);
   }
 
   cases({ discriminant, cases }, unit, before, within) {

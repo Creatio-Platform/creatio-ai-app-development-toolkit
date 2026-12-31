@@ -3667,8 +3667,9 @@ const guardsOfLayers = (facts, layers) => (facts?.processLaunch ? startGuardsOf(
 // The processes each page of the run starts: this page's own, then every folded sub-page's (child, typed, mini), so the
 // root run sees the whole tree.
 function processStartsOf(schemas, eff, folded, { seedTemplate, manifest }) {
-  const own = { from: `page ${schemas.at(-1)?.moduleName || "?"}`, launch: !!eff.processLaunch, names: eff.processNames,
-    runtime: eff.processRuntimeLaunches || [], guards: columnGuards(guardsOfLayers(eff, [...seedTemplate, ...schemas]), recordColumnsOf(manifest)) };
+  const columns = recordColumnsOf(manifest);
+  const own = { from: `page ${schemas.at(-1)?.moduleName || "?"}`, launch: !!eff.processLaunch, names: eff.processNames, columnsUnknown: !columns.length,
+    runtime: eff.processRuntimeLaunches || [], guards: columnGuards(guardsOfLayers(eff, [...seedTemplate, ...schemas]), columns) };
   return [own, ...folded.flatMap((f) => f.processStarts || [])];
 }
 // The processes the run's pages and its section start (launched-processes.mjs): the root run follows them for the

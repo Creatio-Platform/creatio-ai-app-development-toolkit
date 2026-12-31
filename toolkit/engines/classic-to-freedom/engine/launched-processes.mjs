@@ -134,9 +134,10 @@ function guardsBySite({ runtime, guards }, sites) {
   });
 }
 // The processes of one page that open a page of their own, each with the values the code checks before the start
-// (start-guards.mjs): `[{ name, attributes }]`. `name` is null for a runtime start no recorded process accounts for.
+// (start-guards.mjs): `[{ name, attributes, columnsUnknown }]`. `name` is null for a runtime start no recorded process
+// accounts for; `columnsUnknown` says the run has no list of the object's columns, so a value may be page state.
 function returningProcesses(fact, byName, run) {
-  const { names, guards } = fact;
+  const { names, guards, columnsUnknown } = fact;
   const sites = runtimeSiteIds(fact);
   const siteGuards = guardsBySite(fact, sites);
   const bySite = sites.map((from) => processesStartedAt(from, run));
@@ -144,7 +145,7 @@ function returningProcesses(fact, byName, run) {
   const started = [...new Set([...names, ...bySite.flat().map((p) => p.name)])].filter((name) => opensPage(byName.get(name)))
     .map((name) => ({ name, attributes: attributesOf([...guards.filter((g) => g.names.includes(name)), ...guardsWhere((found) => found.some((p) => p.name === name))]) }));
   const unnamed = bySite.every((found) => found.length) ? [] : [{ name: null, attributes: attributesOf(guardsWhere((found) => !found.length)) }];
-  return [...started, ...unnamed];
+  return [...started, ...unnamed].map((p) => ({ ...p, columnsUnknown }));
 }
 // A child page two lists open is folded once per list and reports the same starts each time.
 const distinctPages = (sources) => [...new Map(sources.map((s) => [JSON.stringify(s), s])).values()];
@@ -154,7 +155,7 @@ const distinctPages = (sources) => [...new Map(sources.map((s) => [JSON.stringif
 // starts a process named at runtime when one of its calls does, or when it launches and names none: a named start on
 // the same page never hides it, and each runtime site is its own open item.
 export function launchedProcessesInfo({ sources, manifest }) {
-  const facts = distinctPages(sources).map((s) => ({ from: s.from, launch: !!s.launch, names: s.names || [], runtime: Array.isArray(s.runtime) ? s.runtime : [], guards: s.guards || [] }));
+  const facts = distinctPages(sources).map((s) => ({ from: s.from, launch: !!s.launch, names: s.names || [], runtime: Array.isArray(s.runtime) ? s.runtime : [], guards: s.guards || [], columnsUnknown: !!s.columnsUnknown }));
   const launched = launchedOf(facts);
   const unnamedFrom = facts.flatMap(runtimeSiteIds);
   if (!launched.size && !unnamedFrom.length) return null;
