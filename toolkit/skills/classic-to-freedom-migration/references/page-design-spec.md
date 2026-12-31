@@ -235,7 +235,7 @@ Reading order follows the plan's **Main scope** table: list page first, then the
 #### ⚠ Custom methods — account for EVERY row (2)
 | Method | Source | What the item does | Use case | Freedom target | Described in |
 | --- | --- | --- | --- | --- | --- |
-| onContactChange | L247-250 | Refreshes the record when the linked contact is changed. | When a user picks a different Contact, the page reloads so the contact-derived fields show the new person's details. | `crt.LoadDataRequest` / data-source reload from a handler | Applicant1Page/C02 AC-3, AC-4 |
+| onContactChange | L247-250 | Refreshes the record when the linked contact is changed. | When a user picks a different Contact, the page reloads so the contact-derived fields show the new person's details. | `crt.LoadDataRequest` from a handler; `refreshDataConfig` keeps the open record; no reload of a list after `sdk.Model` writes of its rows | Applicant1Page/C02 AC-3, AC-4 |
 | ↳ setContactInfo | L429-433 | Copies the chosen contact's email, phone and Skype onto the record. | After the contact loads, its communication details are filled in so the recruiter does not retype them. | port with `onContactChange` | Applicant1Page/C01 AC-5, AC-7 |
 
 #### ⚠ Confirm before I build

@@ -4,6 +4,7 @@ import { runConventionsChecks } from "./run-mapper-conventions.mjs";
 import { runPlanLayoutChecks } from "./run-mapper-plan-layout.mjs";
 import { runDetailFeaturesChecks } from "./run-mapper-detail-features.mjs";
 import { runInheritedConditionsChecks } from "./run-mapper-inherited-conditions.mjs";
+import { runBaseTabsChecks } from "./run-mapper-base-tabs.mjs";
 import { runSilentDropsChecks } from "./run-mapper-silent-drops.mjs";
 import { runHonestVerdictChecks } from "./run-mapper-honest-verdict.mjs";
 import { runProcessPageChecks } from "./run-mapper-process-page.mjs";
@@ -27,6 +28,7 @@ import { runPlanAdjustmentChecks } from "./run-mapper-plan-adjustments.mjs";
 import { runModuleDepChecks } from "./run-mapper-module-deps.mjs";
 import { runModuleClosureChecks } from "./run-mapper-module-closure.mjs";
 import { runModuleReexportChecks } from "./run-mapper-module-reexports.mjs";
+import { runBlockSizingChecks } from "./run-mapper-block-sizing.mjs";
 import { runVerifyFalseNegativeChecks, runCaptionKeyChecks, runEntityRuleChecks } from "./run-mapper-verify-false-negatives.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -1165,9 +1167,9 @@ check("#6: ActivityDetailV2 → Activities feature, freedom label does NOT say T
   sf("ApplicantActivityDetailV2")?.feature === "Activities" && !/Timeline/i.test(sf("ApplicantActivityDetailV2")?.freedom ?? ""));
 check("#6/#11: entity-prefixed variant (ApplicantEmailDetailV2) matched as Emails via suffix",
   sf("ApplicantEmailDetailV2")?.feature === "Emails");
-check("#7: FileDetailV2 (Attachments) flagged templateProvided + 'do NOT create' note",
+check("#7: FileDetailV2 (Attachments) flagged templateProvided + a note to merge onto the shipped component or insert one",
   sf("FileDetailV2")?.templateProvided === true
-  && featCs.needsDecision.some(n => n.kind === "standard-feature" && n.item === "FileDetailV2" && /do NOT create/i.test(n.reason)));
+  && featCs.needsDecision.some(n => n.kind === "standard-feature" && n.item === "FileDetailV2" && /merge onto the component it ships or insert one/i.test(n.reason)));
 check("#14: structural tab/group GridContainer carries a 2-column grid (Freedom tab convention, not a 24-track dump)",
   featCs.viewConfigDiff.some(o => o.values?.type === "crt.GridContainer" && Array.isArray(o.values.columns) && o.values.columns.length === 2));
 check("#15: a resource-key detail caption → detail-caption decision (resolve, don't invent)",
@@ -3858,9 +3860,9 @@ check("widgets: Recommendations is inherited base-template chrome — hidden fro
 // s48 — base-seed WIDGET-CHROME gate. The Freedom base template DEFINES DCM / Feed / Timeline / Duplicates /
 // Recommendations universally, so their mere presence in the merged page is NOT proof the classic page had the
 // widget — emitting on presence leaked base chrome onto every record page AND every detail/child fold. A base
-// widget now emits ONLY with real evidence: (1) a classic (non-seed) layer contributed the container or an
-// ANCESTOR (Feed's ESNFeedContainer sits under the classic-touched ESNTab), or (2) — for DCM, which never lives
-// in the page body on a case-driven page like Applicant — the resolved on-stand `signals.dcm`.
+// widget emits on one of three grounds: (1) a classic (non-seed) layer contributed the container or an ANCESTOR,
+// (2) for DCM, which never lives in the page body on a case-driven page like Applicant, the resolved on-stand
+// `signals.dcm`, or (3) its mapping row says the base page shows it by default (the Feed).
 const chromeSeed = L("Tpl", { diff: [
   di({ name: "Tabs", itemType: 15 }),
   di({ name: "ESNTab", itemType: 0, parentName: "Tabs" }),
@@ -7456,6 +7458,9 @@ check("method evidence: filter construction / system-setting read / data refresh
   && idiomStub("readSetting").evidence.kinds.includes("sys-setting")
   && idiomStub("refreshIt").evidence.kinds.includes("refresh"),
   () => idiomRun.changeSet.handlerStubs.map((h) => ({ m: h.sourceMethod, k: h.evidence?.kinds })));
+check("custom methods: the refresh target keeps the open record and sends no reload for rows written through `sdk.Model`",
+  /\| refreshIt \|.*`refreshDataConfig` keeps the open record; no reload of a list after `sdk\.Model` writes of its rows/.test(idiomRun.designSpec),
+  () => idiomRun.designSpec.split("\n").filter((l) => l.includes("refreshIt")));
 check("method evidence: `new Terrasoft.EntitySchemaQuery(…)` (a NewExpression) is recognised as an ESQ query",
   idiomStub("queryIt").evidence.kinds.includes("esq") && idiomStub("queryIt").category === "query/filter");
 
@@ -10981,6 +10986,7 @@ runPlanAdjustmentChecks({ check, renderVerify, run: m12Run, opts: m12Opts });
 runConventionsChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX, ENGINE_DIR });
 runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runInheritedConditionsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
+runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
@@ -11003,6 +11009,7 @@ runDashboardWidgetChecks({ check, runMigrate, FIX,
 runModuleDepChecks({ check, verifyCtx, resolveVk, FIX });
 runModuleClosureChecks({ check, verifyCtx, resolveVk, FIX });
 runModuleReexportChecks({ check, verifyCtx, resolveVk, FIX });
+runBlockSizingChecks({ check, verifyCtx, resolveVk, renderVerify, result: pgRun, opts: pgOpts, childPlan: wideChild, FIX });
 
 /* ---- COMPONENT rows: D6's tri-state (`feature` / `dcm-bar` / `dcm-next`) ----
    `resolveComponentVk` had no `ctx.entryAbsent` branch, unlike `resolveFormPageVk` / `resolveImageVk` /

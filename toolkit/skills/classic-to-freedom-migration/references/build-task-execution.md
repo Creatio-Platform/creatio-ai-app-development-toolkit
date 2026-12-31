@@ -343,9 +343,8 @@ Status caption fix`. A `page-smoke` call or a runtime render check counts as a c
 nothing (`Browser checks: 0 — <why>`): N=0 is valid only under `Browser: none`, or when the check
 could not run (a `page-smoke` refusal, a page that would not open), and the reason says which —
 never because the `get-page` read-backs looked right, which read back the saved schema, not the
-running page. The engine cannot see your tool calls, so this line is how a reviewer and the judge
-see that the cap held, and the result report reads N from it and quotes your words after the dash
-beside each exercised page, so write what each check answered, not just that it ran. A page counts
+running page. The engine cannot see your tool calls: this line shows a reviewer and the judge that
+the cap held, and the result report reads N and quotes your words beside each exercised page. A page counts
 as exercised only when a check was made after its LAST SAVE: a check an earlier task or chunk ran on
 the page does not cover your save. You cannot tell whether your task is the page's last one, so
 every task that saves a page owes its own check after its own last save. A task that saved nothing
@@ -355,5 +354,6 @@ stands as its last save left it, and the check made after that save still counts
 after a save: the line is what lets the earlier check stand, so a wrong one hides a page nobody
 opened. A page with no check after its last save ends the run as **BUILT, NOT EXERCISED**, with your
 `Check on stand (row N): …` lines as the list a person works through by hand. N above 2 is a defect in the task, and the report lists it.
-Write the line on its own, at the start of a line, never inside a quote or a code fence: a quoted or fenced
-line is read as an example and does not count. To correct the count, write the line again; the last one counts.
+Write the line on its own, never quoted or fenced (that reads as an example); to correct it, write it again.
+**Layout.** In that check run the script of `freedom-ui-browser-check.md` → *Measure the block heights* and write
+`Layout check: measured — <its answer>` or `Layout check: not checked — <why>`.

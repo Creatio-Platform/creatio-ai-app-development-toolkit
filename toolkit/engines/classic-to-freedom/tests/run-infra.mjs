@@ -279,7 +279,9 @@ const PLAN_ONLY_CHANGESET_FIELDS = new Set(["headerLayout", "profileCards", "wit
   "inheritedActions",
   // Pages that write data when opened: not a build row but a rule for HOW a page is checked. It reaches every build
   // task through the task set's run header (`dataWritingBlock` in tasks.mjs), not through a checklist row.
-  "writesOnOpen"]);
+  "writesOnOpen",
+  // Base tabs the run leaves behind: there is nothing to build. The plan and the result report name them.
+  "baseTabsNotMigrated"]);
 const fieldsOfReturn = (startsAt) => {
   const at = mapperSrc.indexOf(startsAt);
   const m = at < 0 ? null : /\n {2}return \{([\s\S]*?)\n {2}\};/.exec(mapperSrc.slice(at));

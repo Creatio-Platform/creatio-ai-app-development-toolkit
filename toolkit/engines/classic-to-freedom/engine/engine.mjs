@@ -1118,13 +1118,17 @@ function dependencyOf(ref, ownership, seen = new Set()) {
   return ownership.deps.includes(root) && !Object.hasOwn(PLATFORM_DEP_KIND, root) ? root : null;
 }
 
+// What a body that is ONE `return` statement returns; null for a body of any other shape.
+function soleReturnArgument(fn) {
+  const body = fn.body?.type === "BlockStatement" ? fn.body.body : null;
+  return body?.length === 1 && body[0].type === "ReturnStatement" ? body[0].argument : null;
+}
 // A body that is ONE `return { Key: <string> }` statement — the shape of a Classic hook that hands a lookup table to
 // the platform (`onGetPageTips` returns a tip per connection column). Each value is a page string
 // (`this.get("Resources.Strings.X")` → `{ resource: "X" }`) or a literal (`{ literal }`). Null when the body has any
 // other shape or a value is neither: a partial map would read as the whole one.
 function returnedStringMap(fn) {
-  const body = fn.body?.type === "BlockStatement" ? fn.body.body : null;
-  const ret = body?.length === 1 && body[0].type === "ReturnStatement" ? body[0].argument : null;
+  const ret = soleReturnArgument(fn);
   if (ret?.type !== "ObjectExpression") return null;
   const out = {};
   for (const p of ret.properties) {
@@ -1142,9 +1146,37 @@ function stringValueOf(node) {
   return arg?.startsWith("Resources.Strings.") ? { resource: arg.slice("Resources.Strings.".length) } : null;
 }
 
+// Whether the body is exactly `return false;`: a switch the page turned off for good, whatever the record holds.
+function returnsFalseOnly(fn) {
+  const ret = soleReturnArgument(fn);
+  return ret?.type === "Literal" && ret.value === false;
+}
+
+// The literal keys the body takes out of a collection on every run (`tabs.removeByKey("ESNTab")`). Only a statement of
+// the body itself counts, and only while no statement before it can leave the method: a key removed under a condition
+// is still there for some records.
+function keysAlwaysRemoved(fn) {
+  const statements = fn.body?.type === "BlockStatement" ? fn.body.body : [];
+  const removals = statements.map((st, i) => ({ i, key: removedKey(st) })).filter((r) => r.key);
+  // Almost no body removes a key, so the walk for an exit runs only on one that does.
+  if (!removals.length) return [];
+  const exit = statements.findIndex(canLeaveMethod);
+  return removals.filter((r) => exit < 0 || r.i <= exit).map((r) => r.key);
+}
+function removedKey(statement) {
+  const call = statement.type === "ExpressionStatement" ? statement.expression : null;
+  return call?.type === "CallExpression" && call.callee.property?.name === "removeByKey" ? firstStringArg(call) : null;
+}
+function canLeaveMethod(statement) {
+  let leaves = false;
+  const { truncated } = walkAstBounded(statement, (node) => { if (node.type === "ReturnStatement" || node.type === "ThrowStatement") leaves = true; });
+  return leaves || truncated;
+}
+
 function ownMethodFact(name, fn) {
   const facts = walkMethodBody(fn);
   const returnsStrings = returnedStringMap(fn);
+  const removesKeys = keysAlwaysRemoved(fn);
   const startLine = fn.loc?.start?.line ?? null;
   const endLine = fn.loc?.end?.line ?? null;
   return {
@@ -1156,6 +1188,8 @@ function ownMethodFact(name, fn) {
     callParentOnly: isCallParentOnly(fn, facts),
     isEmpty: fn.body?.type === "BlockStatement" && fn.body.body.length === 0,
     ...(returnsStrings ? { returnsStrings } : {}),
+    ...(returnsFalseOnly(fn) ? { returnsFalse: true } : {}),
+    ...(removesKeys.length ? { removesKeys } : {}),
   };
 }
 

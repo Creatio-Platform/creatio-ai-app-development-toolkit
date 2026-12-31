@@ -28,6 +28,7 @@ The change is behaviour the developer decides. The proposal carries a brief and 
 | `request-without-sender` | Send the request through a handler chain | A request is sent without naming the sender. Name it, so the request is traceable and the right handlers answer. |
 | `fixed-wait-before-read` | Wait for the write, not for time | The code waits a fixed time before reading. Await the operation that has to finish instead. |
 | `field-change-saves-record` | Do not save the record on a field change | A field change saves the whole record. Save where the user expects it, or when the form is saved. |
+| `record-reload-loses-parameters` | Keep the record when the page reloads | A request reloads the page's record without its last load parameters, so the page reads the first record of the object and saves into it. Add `useLastLoadParameters: true` to the request's `config`, or send `refreshDataConfig`. |
 | `classic-api-in-freedom-code` | Use the Freedom UI API | The code calls an API of the classic UI. Replace it with the Freedom UI equivalent. |
 | `undocumented-platform-api` | Use a documented platform API | The code reaches a platform member that is not documented. Use a documented one. |
 | `undocumented-sdk-member` | Use a documented SDK member | The code uses an SDK member outside the documented surface. Use a documented one. |
