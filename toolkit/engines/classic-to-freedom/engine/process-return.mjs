@@ -11,7 +11,7 @@
 
 import { parseJsExpression } from "../../_page-quality/engine/ast.mjs";
 import { code, isStr, plainObject, MISSING, VERIFY, DONE, UNSAVED_DATA_ATTRIBUTE } from "./process-page.mjs";
-import { handsOn, pathsTo, sendsType, unknownPath } from "./start-paths.mjs";
+import { handsOn, NO_CODE, pathsTo, sendsType, unknownPath } from "./start-paths.mjs";
 
 const RUN_REQUEST = "crt.RunBusinessProcessRequest";
 const RESUME_REQUEST = "crt.HandleViewModelResumeRequest";
@@ -27,17 +27,25 @@ const listText = (names, esc) => names.map((n) => code(esc(n))).join(", ");
 // With no column list nothing tells a column of the record from page state (`IsBusy`), which no database read can hold.
 const COLUMNS_NOTE = "a value that is page state is not in the database: record the object's columns in `entityColumns` and re-run `--plan`, and it leaves the list";
 const PLAN_COLUMNS_NOTE = ` (⚠ ${COLUMNS_NOTE})`;
-// The plan's lines under `### Processes this page starts`.
+// What the start of one process checks first: the state of the record, then its values.
+function checksText(p, esc) {
+  const modes = p.modes.map((m) => code(`${m}()`)).join(", ");
+  return [
+    ...(modes ? [`before ${nameText(p, esc)} it checks whether the record is new or copied, as the Classic code does (${modes}), and before it saves anything`] : []),
+    ...(p.attributes.length ? [`before ${nameText(p, esc)} it reads ${listText(p.attributes, esc)} from the database, the value(s) the Classic code checks${p.columnsUnknown ? PLAN_COLUMNS_NOTE : ""}`] : []),
+  ];
+}
+const SAVE_LINE = "- on a record page the start saves the user's unsaved edits before it reads the database. When the Classic start does not save, this is a difference: tell the user";
+// The plan's lines under `### Processes this page starts`. `from` is `page <Name>` or `section`, which has no record to save.
 export function processReturnPlanLines(starts, esc) {
   if (!starts.length) return [];
   return [`**Returning from the process page:** the platform shows the page again without reading its data, so the page that starts the process reloads it (${RECIPE}):`,
     ...starts.map(({ from, processes }) => {
-      const guarded = processes.filter((p) => p.attributes.length);
-      const checks = guarded.map((p) => `before ${nameText(p, esc)} it reads ${listText(p.attributes, esc)} from the database, the value(s) the Classic code checks${p.columnsUnknown ? PLAN_COLUMNS_NOTE : ""}`);
+      const checks = processes.flatMap((p) => checksText(p, esc));
       const after = processes.map((p) => nameText(p, esc)).join(", ");
       const reload = `the ${esc(from)} reloads its data after ${after}`;
       return `- ${[reload, ...checks].join("; ")}`;
-    }), ""];
+    }), ...(starts.some(({ from, processes }) => from !== "section" && processes.some((p) => p.attributes.length)) ? [SAVE_LINE] : []), ""];
 }
 
 // The rows of one page. `list` marks the list page, which has no record of its own to save.
@@ -122,7 +130,7 @@ const readsBefore = (attribute, { before }) => readsDatabase(before) && before.s
 function pathsOfStart({ via, body, clicked }, ctx) {
   if (clicked !== undefined) {
     const { before, site } = unknownPath(ctx);
-    site.run(parseJsExpression(clicked), { scope: { imports: new Map(), constants: new Map(), functions: new Map() }, locals: new Map() });
+    site.run(parseJsExpression(clicked), NO_CODE);
     return [{ via, before, site }];
   }
   const paths = pathsTo(body, sendsType(RUN_REQUEST), ctx);

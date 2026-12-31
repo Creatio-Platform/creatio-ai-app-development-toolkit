@@ -1,9 +1,10 @@
 // What the built page runs before it sends a request: one path per way a handler reaches the request, through the
 // page's own functions and the client modules it calls.
 //
-// Only code that runs on every such path before the request counts: an earlier statement does; the body of an `if`, of a
-// loop or of a `catch`, an operand a short circuit may skip and a function nobody calls do not. A path the walk cannot
-// follow has no facts, so what it should prove stays open. A read of the syntax tree: nothing is evaluated.
+// Only code that ran whenever the request is sent counts: an earlier statement does; the body of an `if`, of a loop or of a
+// `catch`, an operand a short circuit may skip and a function nobody calls do not. What a condition ran follows from its
+// result: after `if (!(await canStart())) return;` it is what `canStart` runs on every way to a true answer. A path the
+// walk cannot follow has no facts, so what it should prove stays open. A read of the syntax tree: nothing is evaluated.
 
 import { childNodesOf, isFnNode, isFunction, parseDefineModule, parseJsExpression, staticPropKey } from "../../_page-quality/engine/ast.mjs";
 import { moduleShape } from "../../_page-quality/engine/bundle.mjs";
@@ -102,24 +103,33 @@ function stringsIn(value, ctx, depth = 0) {
 }
 
 // ---- functions --------------------------------------------------------------------------------------------------
-// A unit is code to walk: `{ node, scope, locals }`, `locals` the functions the code declares for itself.
+// A unit is code to walk: `{ node, scope, locals }`. `locals` is what the code declares for itself: `functions` by name, and
+// `values`, the value of each `const` whose name is declared once.
 
-function localFunctions(root) {
-  const out = new Map();
+function localsOf(root) {
+  const functions = new Map(), declared = new Map();
   const stack = [root];
   while (stack.length) {
     const node = stack.pop();
-    if (node.type === "FunctionDeclaration" && node.id) addTo(out, node.id.name, node);
-    if (node.type === "VariableDeclarator" && isFnNode(node.init)) addTo(out, node.id.name, node.init);
+    if (node.type === "FunctionDeclaration" && node.id) addTo(functions, node.id.name, node);
+    if (node.type === "VariableDeclarator" && isFnNode(node.init)) addTo(functions, node.id.name, node.init);
+    declaredNames(node).forEach(([name, value]) => addTo(declared, name, value));
     stack.push(...childNodesOf(node));
   }
-  return out;
+  const values = new Map([...declared].filter(([, inits]) => inits.length === 1 && inits[0]).map(([name, [init]]) => [name, init]));
+  return { functions, values };
+}
+// The names a node declares, each with its value when it can only have that one.
+function declaredNames(node) {
+  if (isFunction(node)) return node.params.filter((p) => p.type === "Identifier").map((p) => [p.name, null]);
+  if (node.type !== "VariableDeclaration") return [];
+  return node.declarations.filter((d) => d.id.type === "Identifier").map((d) => [d.id.name, node.kind === "const" ? d.init : null]);
 }
 // The source of a function as a tree; a method written `name(…) {…}` has only its parameters and body there.
 const parsedFunction = (source) => parseJsExpression(source) ?? parseJsExpression(`async function ${source}`);
 function unitOf(source, scope) {
   const node = parsedFunction(source);
-  return node && { node, scope, locals: localFunctions(node) };
+  return node && { node, scope, locals: localsOf(node) };
 }
 function functionsNamed(name, scope) {
   if (!scope || name === null) return [];
@@ -136,7 +146,7 @@ function functionsNamed(name, scope) {
 function functionsAt(expression, unit, ctx) {
   const node = unchained(expression);
   if (node?.type === "Identifier") {
-    const own = unit.locals.get(node.name);
+    const own = unit.locals.functions.get(node.name);
     return own ? own.map((fn) => ({ ...unit, node: fn })) : functionsNamed(node.name, unit.scope);
   }
   if (node?.type !== "MemberExpression") return [];
@@ -147,21 +157,120 @@ function functionsAt(expression, unit, ctx) {
 
 // ---- the facts of code that runs ---------------------------------------------------------------------------------
 
-// The parts of a condition that ran when its value is `outcome`: all operands of an `&&` that is true or an `||` that is
-// false, else the condition, whose right operand may have been skipped.
-function ranWhen(node, outcome) {
-  if (node.type === "UnaryExpression" && node.operator === "!") return ranWhen(node.argument, !outcome);
-  const all = node.type === "LogicalExpression" && node.operator === (outcome ? "&&" : "||");
-  return all ? [node.left, node.right].flatMap((n) => ranWhen(n, outcome)) : [node];
+// What ran is a list of ways, one per way the code can take; a way is a list of `{ node, unit }`. No way at all means the
+// result cannot come about. `only: true` stands for the call itself, without the function it enters.
+const MAX_WAYS = 64;
+const NOTHING_KNOWN = [[]];
+const oneOf = (ways) => (ways.length > MAX_WAYS ? NOTHING_KNOWN : ways);
+const inTurn = (first, second) => oneOf(first.flatMap((a) => second.map((b) => [...a, ...b])));
+const either = (parts) => ({ returned: oneOf(parts.flatMap((p) => p.returned)), passed: oneOf(parts.flatMap((p) => p.passed)) });
+const holdsExit = (node) => !isFunction(node) && (node.type === "ReturnStatement" || node.type === "ThrowStatement" || childNodesOf(node).some(holdsExit));
+
+// The ways code takes to a result. `outcome` is whether the value counts as true, or `undefined` when nothing depends on it.
+// `settled` says the value is waited for: a promise nobody waits for counts as true whatever it brings.
+class Ways {
+  constructor(ctx) { Object.assign(this, { ctx, active: new Set(), left: MAX_STEPS }); }
+
+  to(node, outcome, unit, settled = false) {
+    const read = outcome === undefined || --this.left < 0 ? null : { Literal: this.literal, UnaryExpression: this.negation, AwaitExpression: this.awaited,
+      ChainExpression: this.chained, LogicalExpression: this.logical, ConditionalExpression: this.choice, Identifier: this.constant, CallExpression: this.call }[node.type];
+    return read?.call(this, node, outcome, unit, settled) ?? [[{ node, unit }]];
+  }
+
+  literal({ value }, outcome) { return Boolean(value) === outcome ? NOTHING_KNOWN : []; }
+
+  negation({ operator, argument }, outcome, unit) { return operator === "!" ? this.to(argument, !outcome, unit) : null; }
+
+  awaited({ argument }, outcome, unit) { return this.to(argument, outcome, unit, true); }
+
+  chained({ expression }, outcome, unit, settled) { return this.to(expression, outcome, unit, settled); }
+
+  logical({ operator, left, right }, outcome, unit, settled) {
+    if (operator === "??") return null;
+    const goesOn = operator === "&&";
+    const both = inTurn(this.to(left, goesOn, unit), this.to(right, outcome, unit, settled));
+    return outcome === goesOn ? both : oneOf([...this.to(left, outcome, unit), ...both]);
+  }
+
+  choice({ test, consequent, alternate }, outcome, unit, settled) {
+    return oneOf([[true, consequent], [false, alternate]].flatMap(([is, value]) => inTurn(this.to(test, is, unit), this.to(value, outcome, unit, settled))));
+  }
+
+  constant({ name }, outcome, unit, settled) {
+    const value = unit.locals.values.get(name);
+    if (!value || this.active.has(value)) return null;
+    this.active.add(value);
+    const ways = this.to(value, outcome, unit, settled);
+    this.active.delete(value);
+    return ways;
+  }
+
+  call(node, outcome, unit, settled) {
+    const [target, ...others] = functionsAt(node.callee, unit, this.ctx);
+    if (!target || others.length || !isFunction(target.node) || this.active.has(target.node)) return null;
+    if (target.node.async && !settled) return [[{ node, unit, awaited: false }]];
+    return inTurn([[{ node, unit, only: true }]], this.through(target, outcome, settled));
+  }
+
+  // The ways through a function that end with `outcome`; a function that ends without `return` answers `undefined`.
+  through({ node, scope, locals }, outcome, settled) {
+    const unit = { scope, locals };
+    this.active.add(node);
+    const { returned, passed } = node.body.type === "BlockStatement" ? this.statements(node.body.body, outcome, unit, settled)
+      : { returned: this.to(node.body, outcome, unit, settled), passed: [] };
+    this.active.delete(node);
+    return oneOf(outcome ? returned : [...returned, ...passed]);
+  }
+
+  // The ways of statements that `returned` with `outcome`, and those that `passed` to the code after them.
+  statements(nodes, outcome, unit, settled) {
+    let passed = NOTHING_KNOWN;
+    const returned = [];
+    for (const node of nodes) {
+      const next = this.statement(node, outcome, unit, settled);
+      returned.push(...inTurn(passed, next.returned));
+      passed = inTurn(passed, next.passed);
+    }
+    return { returned: oneOf(returned), passed };
+  }
+
+  statement(node, outcome, unit, settled) {
+    if (!holdsExit(node)) return { returned: [], passed: [[{ node: node.type === "IfStatement" ? node.test : node, unit }]] };
+    const read = { IfStatement: this.branch, BlockStatement: this.block, TryStatement: this.attempt, ReturnStatement: this.answer, ThrowStatement: this.failure }[node.type];
+    // A loop or a `switch` that can leave: how far it came is not known.
+    return read ? read.call(this, node, outcome, unit, settled) : { returned: NOTHING_KNOWN, passed: [[{ node, unit }]] };
+  }
+
+  block({ body }, outcome, unit, settled) { return this.statements(body, outcome, unit, settled); }
+
+  branch({ test, consequent, alternate }, outcome, unit, settled) {
+    return either([[true, consequent], [false, alternate]].map(([is, body]) => {
+      const { returned, passed } = body ? this.statement(body, outcome, unit, settled) : { returned: [], passed: NOTHING_KNOWN };
+      const before = this.to(test, is, unit);
+      return { returned: inTurn(before, returned), passed: inTurn(before, passed) };
+    }));
+  }
+
+  // The `catch` runs after a `try` that came to an unknown point.
+  attempt({ block, handler, finalizer }, outcome, unit, settled) {
+    const { returned, passed } = either([block, handler?.body].filter(Boolean).map((body) => this.statement(body, outcome, unit, settled)));
+    if (!finalizer) return { returned, passed };
+    const last = this.statement(finalizer, outcome, unit, settled);
+    return { returned: oneOf([...returned, ...last.returned]), passed: inTurn(passed, last.passed) };
+  }
+
+  answer({ argument }, outcome, unit, settled) {
+    if (argument) return { returned: this.to(argument, outcome, unit, settled), passed: [] };
+    return { returned: outcome ? [] : NOTHING_KNOWN, passed: [] };
+  }
+
+  failure() { return { returned: [], passed: [] }; }
 }
-const leaves = (n) => n.type === "ReturnStatement" || n.type === "ThrowStatement" || (n.type === "BlockStatement" && n.body.some(leaves));
-// The code after `if (test) return;` runs only when the test is false.
-const ranOfIf = ({ test, consequent }) => (leaves(consequent) ? ranWhen(test, false) : [test]);
 const SHORT_CIRCUIT_ASSIGNMENTS = new Set(["&&=", "||=", "??="]);
 // The children that run whenever the statement does; every other statement runs all of them.
 const ALWAYS_RUN = {
   LogicalExpression: (n) => [n.left],
-  IfStatement: ranOfIf, ConditionalExpression: (n) => [n.test], SwitchStatement: (n) => [n.discriminant],
+  ConditionalExpression: (n) => [n.test], SwitchStatement: (n) => [n.discriminant],
   TryStatement: (n) => [n.block, n.finalizer], ForStatement: (n) => [n.init, n.test], WhileStatement: (n) => [n.test],
   ForInStatement: (n) => [n.right], ForOfStatement: (n) => [n.right],
   // A key names what is written, not what is asked for.
@@ -173,16 +282,18 @@ const VALUE_ACCESS = new Set(["get", "set"]);
 // `calls` whose result it waits for. The name of a value the code already has (`$context.get("X")`, `row["X"]`) is no string
 // it asks for.
 class Facts {
-  constructor(ctx) { Object.assign(this, { ctx, strings: new Set(), names: new Set(), calls: new Set(), seen: new Map() }); }
+  constructor(ctx, active = new Set(), budget = { left: MAX_STEPS }) {
+    Object.assign(this, { ctx, active, budget, strings: new Set(), names: new Set(), calls: new Set(), seen: new Map() });
+  }
 
   hold(value) { stringsIn(value, this.ctx).forEach((s) => this.strings.add(s)); }
 
   run(node, unit, awaited = true) {
-    if (!node || isFunction(node)) return;
+    if (!node || isFunction(node) || --this.budget.left < 0) return;
     const text = stringOf(node);
     if (text !== null) this.strings.add(text);
     const read = { Identifier: this.identifier, MemberExpression: this.member, VariableDeclarator: this.declarator,
-      CallExpression: this.call, NewExpression: this.call, ExpressionStatement: this.statement }[node.type];
+      CallExpression: this.call, NewExpression: this.call, ExpressionStatement: this.statement, IfStatement: this.branch }[node.type];
     if (read) read.call(this, node, unit, awaited);
     else (ALWAYS_RUN[node.type]?.(node) || childNodesOf(node)).forEach((c) => this.run(c, unit, awaited));
   }
@@ -213,6 +324,29 @@ class Facts {
     this.run(node, unit, awaited && node.type !== "CallExpression");
   }
 
+  // The code after an `if` runs only on the ways that did not leave in it.
+  branch(node, unit, awaited) { this.runWays(new Ways(this.ctx).statement(node, undefined, unit).passed, awaited); }
+
+  // Of several ways only what each of them ran is known to have run.
+  runWays(ways, awaited = true) {
+    if (ways.length === 1) return this.runWay(ways[0], awaited);
+    const [first, ...others] = ways.map((way) => {
+      const facts = new Facts(this.ctx, new Set(this.active), this.budget);
+      facts.runWay(way, awaited);
+      return facts;
+    });
+    for (const known of ["strings", "names", "calls"]) {
+      [...(first?.[known] || [])].filter((x) => others.every((o) => o[known].has(x))).forEach((x) => this[known].add(x));
+    }
+  }
+
+  runWay(way, awaited) {
+    for (const step of way) {
+      if (step.only) this.callOnly(step.node, step.unit, awaited);
+      else this.run(step.node, step.unit, awaited && step.awaited !== false);
+    }
+  }
+
   noteCall(node) {
     const callee = unchained(node.callee);
     const owner = callee.type === "MemberExpression" ? lastName(callee.object) : null;
@@ -221,30 +355,37 @@ class Facts {
   }
 
   call(node, unit, awaited) {
+    this.callOnly(node, unit, awaited);
+    for (const target of functionsAt(node.callee, unit, this.ctx)) this.enter(target, awaited);
+  }
+
+  callOnly(node, unit, awaited) {
     if (awaited) this.noteCall(node);
     const callee = unchained(node.callee);
     if (isFnNode(callee)) this.run(callee.body, unit, awaited);
     this.run(callee, unit, awaited);
     const args = VALUE_ACCESS.has(memberKey(callee)) ? node.arguments.slice(1) : node.arguments;
     args.forEach((a) => this.run(isFnNode(a) ? a.body : a, unit, awaited));
-    for (const target of functionsAt(callee, unit, this.ctx)) this.enter(target, awaited);
   }
 
-  enter({ node, scope, locals }, awaited) {
-    if (this.seen.get(node) || this.seen.get(node) === awaited) return;
+  enter(target, awaited) {
+    const { node, scope, locals } = target;
+    if (this.active.has(node) || this.seen.get(node) || this.seen.get(node) === awaited) return;
     this.seen.set(node, awaited);
-    this.run(isFunction(node) ? node.body : node, { scope, locals }, awaited);
+    this.active.add(node);
+    if (isFunction(node)) this.runWays(new Ways(this.ctx).through(target, undefined, true), awaited);
+    else this.run(node, { scope, locals }, awaited);
+    this.active.delete(node);
   }
 }
 
 // ---- the paths to a request --------------------------------------------------------------------------------------
-// `before` is a linked list of the code that ran, newest first: `{ node, unit, called?, before }`.
+// `before` is a linked list of the code that ran, newest first: `{ node, unit, called?, before }` or `{ ways, before }`.
 
 const after = (before, node, unit, called = false) => (node ? { node, unit, called, before } : before);
-const afterAll = (before, nodes, unit) => nodes.reduce((ran, node) => after(ran, node, unit), before);
 
 class PathWalk {
-  constructor(ctx, isSite) { Object.assign(this, { ctx, isSite, steps: 0, paths: [], over: false, reaching: new Map() }); }
+  constructor(ctx, isSite) { Object.assign(this, { ctx, isSite, steps: 0, paths: [], over: false, reaching: new Map(), ways: new Ways(ctx) }); }
 
   // `within` holds the functions being walked, so a function that calls itself ends.
   walk(node, unit, before, within) {
@@ -268,13 +409,14 @@ class PathWalk {
 
   branch({ test, consequent, alternate }, unit, before, within) {
     this.walk(test, unit, before, within);
-    this.walk(consequent, unit, afterAll(before, ranWhen(test, true), unit), within);
-    this.walk(alternate, unit, afterAll(before, ranWhen(test, false), unit), within);
+    this.walk(consequent, unit, { ways: this.ways.to(test, true, unit), before }, within);
+    this.walk(alternate, unit, { ways: this.ways.to(test, false, unit), before }, within);
   }
 
   operands({ operator, left, right }, unit, before, within) {
     this.walk(left, unit, before, within);
-    this.walk(right, unit, afterAll(before, operator === "??" ? [left] : ranWhen(left, operator === "&&"), unit), within);
+    const outcome = operator === "??" ? undefined : operator === "&&";
+    this.walk(right, unit, { ways: this.ways.to(left, outcome, unit), before }, within);
   }
 
   cases({ discriminant, cases }, unit, before, within) {
@@ -335,7 +477,8 @@ class PathWalk {
 function factsBefore(path, ctx) {
   const facts = new Facts(ctx);
   for (let at = path.before; at; at = at.before) {
-    if (at.called) facts.noteCall(at.node);
+    if (at.ways) facts.runWays(at.ways);
+    else if (at.called) facts.noteCall(at.node);
     else facts.run(at.node, at.unit);
   }
   return facts;
@@ -345,6 +488,8 @@ function factsOfSite(path, ctx) {
   facts.run(path.site, path.unit);
   return facts;
 }
+// Where an expression outside any code stands.
+export const NO_CODE = { scope: { imports: new Map(), constants: new Map(), functions: new Map() }, locals: { functions: new Map(), values: new Map() } };
 // The facts of a path nothing is known about.
 export const unknownPath = (ctx) => ({ before: new Facts(ctx), site: new Facts(ctx) });
 // Every way the handler source `body` reaches a node `isSite` accepts, as `{ before, site }`: the facts of the code that ran before

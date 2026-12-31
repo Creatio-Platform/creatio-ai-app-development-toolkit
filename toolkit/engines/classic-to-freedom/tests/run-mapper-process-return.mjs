@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import vm from "node:vm";
 import { assembleBuilt, PROCESS_FILE } from "../engine/assemble.mjs";
 
 const PROCESS = "MbApproveContractProcess";
@@ -15,7 +16,7 @@ const RETURN = "[process start] the page reads its data again";
 const GUARD = "[process start] the start reads";
 const STAND = "[process start] stand check";
 
-export function runProcessReturnChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FIX }) {
+export async function runProcessReturnChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FIX }) {
   const classic = (f) => fs.readFileSync(path.join(FIX, "launched-processes", f), "utf8");
   const recordedDir = path.join(FIX, "mbcontract-v3-recorded");
   const recorded = (f) => fs.readFileSync(path.join(recordedDir, f), "utf8");
@@ -117,6 +118,30 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
   check("process return: the recipe saves the record before it reads it, and reads it before it starts the process",
     () => at("crt.SaveRecordRequest") > 0 && at("crt.SaveRecordRequest") < at("model.load") && at("model.load") < at("crt.RunBusinessProcessRequest"), () => recipeStart);
 
+  // The start of the recipe, run on one record: what it sends, in order, and whether the process started.
+  const START = vm.runInNewContext(`(sdk) => { ${recipeStart} return startApproval; }`);
+  const startOn = async ({ mode = "update", unsaved = false, canSave = true, approved = false, answer = { success: true } }) => {
+    const sent = [], state = { Id: "1", PrimaryModelMode: mode, HasUnsavedData: unsaved };
+    const answers = { "crt.SaveRecordRequest": canSave, "crt.RunBusinessProcessRequest": answer };
+    const sdk = { ModelParameterType: {}, HandlerChainService: { instance: { process: async ({ type }) => { sent.push(type.split(".")[1].replace("Request", "")); return answers[type]; } } },
+      Model: { create: async () => ({ load: async () => { sent.push("read"); return [{ MbApproved: approved }]; } }) } };
+    await START(sdk)({ $context: { ...state, set: async (name, value) => { state[name] = value; } }, scopes: [] });
+    return `${sent.join()}${state.UsrProcessStarted ? " reloads" : ""}`;
+  };
+  const CASES = [
+    ["a new record is refused and not saved", { mode: "create", unsaved: true }, ""],
+    ["a copied record is refused and not saved", { mode: "copy", unsaved: true }, ""],
+    ["an unchanged record starts without a save, so edit rights and empty required fields do not matter", { canSave: false }, "read,RunBusinessProcess reloads"],
+    ["unsaved edits are saved before the read", { unsaved: true }, "SaveRecord,read,RunBusinessProcess reloads"],
+    ["edits that cannot be saved stop the start", { unsaved: true, canSave: false }, "SaveRecord"],
+    ["an approved record is refused", { approved: true }, "read"],
+    ["a failed start keeps the reload on", { answer: undefined }, "read,RunBusinessProcess reloads"],
+  ];
+  for (const [what, record, want] of CASES) {
+    const got = await startOn(record);
+    check(`process return: in the recipe ${what}`, () => got === want, () => got);
+  }
+
   // ---- the values the Classic code checks are read from the database
   check("process start check: the plan names the value the Classic start checks, and what the page reloads",
     () => /before `MbApproveContractProcess` it reads `MbApproved` from the database/.test(run.plan) && /the page MbContractPage reloads its data after `MbApproveContractProcess`/.test(run.plan),
@@ -196,7 +221,29 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
       async function start() { if ((await read()).MbApproved) { return; } await send(); } return { start };`),
   };
   for (const [where, row] of Object.entries(readsFirst)) check(`process start check: ${where} is a read before the start`, () => /✅ Done/.test(row), () => row);
+  const CHECK = `const isApproved = async () => { ${LOAD} return row.MbApproved; };`;
+  const asked = (helper, start = `if (!(await canStart())) { return; } ${SEND}`) => inHandler(`${CHECK} const canStart = async () => { ${helper} }; ${start}`);
+  Object.assign(readsFirst, {
+    "a load behind `&&` in the answer of a helper that must say yes": asked("return request.isEdit && !(await isApproved());"),
+    "a load after an early `return false` of the helper": asked("if (!request.isEdit) { return false; } return !(await isApproved());"),
+    "a load behind `||` in the answer of a helper that must say no": asked("return request.isNew || (await isApproved());", `if (await canStart()) { return; } ${SEND}`),
+    "a load in one arm of `? :` when the other arm says no": asked("return request.isEdit ? !(await isApproved()) : false;"),
+    "a load in a helper that says no in its `catch`": asked("try { return !(await isApproved()); } catch (e) { return false; }"),
+    "a load in a helper whose answer is kept in a constant": asked("return request.isEdit && !(await isApproved());", `const ok = await canStart(); if (!ok) { return; } ${SEND}`),
+    "a load behind `&&` in a constant that must be true": inHandler(`${CHECK} const ok = request.isEdit && !(await isApproved()); if (ok) { ${SEND} }`),
+    "a load in a module helper that must say yes": inModule(`async function canStart(request) { ${LOAD} return request.isEdit && !row.MbApproved; } async function start(request) { if (!(await canStart(request))) { return; } ${SEND} } return { start };`),
+  });
   const readsLate = {
+    "a load behind `||` in the answer of a helper that must say yes": asked("return request.isNew || !(await isApproved());"),
+    "a load after an early `return true` of the helper": asked("if (request.isNew) { return true; } return !(await isApproved());"),
+    "a load after an early `return true` of a helper whose answer is kept in a constant": asked("if (request.isNew) { return true; } return !(await isApproved());", `const ok = await canStart(); if (!ok) { return; } ${SEND}`),
+    "a load behind `&&` in the answer of a helper that must say no": asked("return request.isEdit && (await isApproved());", `if (await canStart()) { return; } ${SEND}`),
+    "a load in one arm of `? :` when the other arm says yes": asked("return request.isEdit ? !(await isApproved()) : true;"),
+    "a load in a helper that says yes in its `catch`": asked("try { return !(await isApproved()); } catch (e) { return true; }"),
+    "a load in a helper nobody waits for": asked("return request.isEdit && !(await isApproved());", `if (!canStart()) { return; } ${SEND}`),
+    "a load in a helper that may end without an answer": asked("if (request.isEdit) { return isApproved(); }", `if (await canStart()) { return; } ${SEND}`),
+    "a load behind `&&` in a variable that may get another value": inHandler(`${CHECK} let ok = request.isEdit && !(await isApproved()); if (request.a) { ok = true; } if (ok) { ${SEND} }`),
+    "a load in a helper that calls itself": asked("return request.isEdit && (await canStart());"),
     "a load after the request": inHandler(`${SEND} ${LOAD} await request.$context.set("MbApproved", row.MbApproved);`),
     "a load after the call that sends the request": inModule(`async function send() { ${SEND} } async function start() { await send(); ${LOAD} } return { start };`),
     "a load in the other branch": inHandler(`if (request.a) { ${LOAD} } else { ${SEND} }`),
@@ -213,6 +260,9 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
     "a load before one of two requests": inHandler(`if (request.a) { ${SEND} return; } ${LOAD} if (row.MbApproved) { return; } ${SEND}`),
   };
   for (const [where, row] of Object.entries(readsLate)) check(`process start check: ${where} leaves the row open`, () => /⚠ verify.*without reading .MbApproved./.test(row), () => row);
+  const nested = Array.from({ length: 40 }, (_, i) => `const f${i} = async () => (await f${i + 1}()) && (await f${i + 1}());`).join(" ");
+  const endless = inHandler(`const a = b; const b = a; if (!a) { return; } ${nested} const f40 = async () => request.a; if (!(await f0())) { return; } ${SEND}`);
+  check("process start check: helpers that call each other many times over and constants that name each other leave the row open", () => /⚠ verify/.test(endless), () => endless);
   const many = inHandler(`${LOAD} ${SEND.repeat(201)}`);
   check("process start check: a start with more ways to the request than the walk follows leaves the row open", () => /⚠ verify/.test(many), () => many);
   const bothInOne = inHandler(`if (request.a) { ${SEND.replace("MbOne", "MbTwo")} return; } ${LOAD} if (row.MbApproved) { return; } ${SEND}`);
@@ -265,6 +315,13 @@ export function runProcessReturnChecks({ check, runMigration, renderVerify, chec
   for (const [where, [methods, want]] of Object.entries(shapes)) {
     check(`process start check: a Classic check ${where} is read as ${want || "no value to re-read"}`, () => guardsOf(methods) === want, () => guardsOf(methods));
   }
+  const planOf = (methods) => rowsOf(runMigration(manifest({ schemas: [{ pkg: "MbMigrationBench", body: `define("MbContractPage",[],function(){return{entitySchemaName:"MbContract",methods:{${methods}},diff:[]};});` }] })).plan, "reloads its data after").join();
+  const NEW_RECORD = /it checks whether the record is new or copied, as the Classic code does \(`isNewMode\(\)`\)/;
+  check("process start check: the plan names the check for a new record, made directly or through a method the button calls",
+    () => NEW_RECORD.test(rowsOf(run.plan, "reloads its data after").join()) && NEW_RECORD.test(planOf(`mbRun:function(){if(this.isNewMode()){return;}${RUN};}`))
+      && !/new or copied/.test(planOf(`mbRun:function(){if(this.get("MbApproved")){return;}${RUN};}`)), () => rowsOf(run.plan, "reloads its data after"));
+  check("process start check: the plan says that the start saves unsaved edits, on a record page that owes the read",
+    () => run.plan.includes("saves the user's unsaved edits") && !runMigration(manifest({ schemas: [{ pkg: "MbMigrationBench", body: `define("MbContractPage",[],function(){return{entitySchemaName:"MbContract",methods:{mbRun:function(){${RUN};}},diff:[]};});` }] })).plan.includes("saves the user's unsaved edits"));
   const layer = (methods, name = "MbContractPage") => ({ pkg: name, body: `define("${name}",[],function(){return{entitySchemaName:"MbContract",methods:{${methods}},diff:[]};});` });
   const layered = (...layers) => runMigration(manifest({ schemas: layers })).launchedProcesses.starts[0].processes[0].attributes.join();
   const LOWER = layer(`mbRun:function(){if(this.get("MbLocked")){return;}${RUN};}`, "MbBasePage");

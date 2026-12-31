@@ -136,7 +136,10 @@ function attributeRead(node) {
   const name = memberName(node);
   return name?.startsWith("$") && name.length > 1 ? name.slice(1) : null;
 }
-// The attributes `tests` read, through the local variables of `fn` and the page methods they call.
+// The page methods that say whether the record is new, copied or saved: page state that no database read can answer.
+const MODE_TESTS = new Set(["isNewMode", "isAddMode", "isCopyMode", "isEditMode"]);
+const isModeTest = (read) => MODE_TESTS.has(read);
+// The attributes `tests` read and the mode tests they call, through the local variables of `fn` and the page methods they call.
 function attributesRead(tests, fn, methods) {
   const out = new Set();
   const seen = new Set();
@@ -148,6 +151,7 @@ function attributesRead(tests, fn, methods) {
     seen.add(node);
     const name = attributeRead(node);
     if (name) out.add(name);
+    if (isModeTest(calledMember(node))) { out.add(calledMember(node)); continue; }
     const called = (methods.get(calledMember(node)) || []).filter((f) => !seen.has(f.body));
     const given = (node.type === "Identifier" ? locals.get(node.name) || [] : []).filter((g) => g.at < node.start);
     stack.push(...called.map((f) => ({ node: f.body, locals: localsOf(f) })),
@@ -179,8 +183,8 @@ function callerAttributes(launching, read, methods) {
 
 // The record's identifier says which record the process gets, not whether it may start.
 const isGuard = (attribute) => attribute !== "Id";
-// Every launch of a page with the attributes checked before it: `[{ names, runtime, site, attributes }]`, in the order of
-// the source, a lower schema layer first; `site` is the method the launch is reported under. `methods` is the
+// Every launch of a page with the attributes and the mode tests checked before it: `[{ names, runtime, site, attributes, modes }]`,
+// in the order of the source, a lower schema layer first; `site` is the method the launch is reported under. `methods` is the
 // page's code (process-completion.mjs `pageCodeOf`): each method's bodies, the effective one first.
 export function startGuardsOf(pageMethods) {
   const methods = new Map([...pageMethods].map(([name, bodies]) => [name, runningBodies(bodies.filter(isFnNode))]));
@@ -188,8 +192,10 @@ export function startGuardsOf(pageMethods) {
   const layerOf = ({ method, fn }) => methods.get(method).indexOf(fn);
   return read.filter((r) => r.launches.length).flatMap((body) => {
     const before = callerAttributes(body, read, methods);
-    return body.launches.map(({ launch, tests, site, at }) => ({ order: [-layerOf(body), at], guard: { ...launch, site,
-      attributes: [...new Set([...before, ...attributesRead(tests, body.fn, methods)])].filter(isGuard).sort((a, b) => a.localeCompare(b, "en")) } }));
+    return body.launches.map(({ launch, tests, site, at }) => {
+      const checked = [...new Set([...before, ...attributesRead(tests, body.fn, methods)])].filter(isGuard).sort((a, b) => a.localeCompare(b, "en"));
+      return { order: [-layerOf(body), at], guard: { ...launch, site, attributes: checked.filter((c) => !isModeTest(c)), modes: checked.filter(isModeTest) } };
+    });
   }).sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1]).map((g) => g.guard);
 }
 // The guards reduced to columns of the record: any other attribute is page state, which the database does not hold.

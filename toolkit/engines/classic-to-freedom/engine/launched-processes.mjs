@@ -122,7 +122,7 @@ function runtimeSiteIds({ from, launch, names, runtime }) {
 // A process not followed yet, or one whose pages are a recorded boundary, may open a page; one recorded with an empty
 // `userTasks` opens none.
 const opensPage = (p) => !p?.userTasks || p.userTasks.length > 0;
-const attributesOf = (guards) => [...new Set(guards.flatMap((g) => g.attributes))];
+const checksOf = (guards) => ({ attributes: [...new Set(guards.flatMap((g) => g.attributes))], modes: [...new Set(guards.flatMap((g) => g.modes))] });
 // The guards of each runtime launch site of one page, in the order of `runtimeSiteIds`. Sites of the same method are
 // paired from the last one back: the guards also cover the base schema, which `runtime` leaves out and which comes first.
 function guardsBySite({ runtime, guards }, sites) {
@@ -134,7 +134,7 @@ function guardsBySite({ runtime, guards }, sites) {
   });
 }
 // The processes of one page that open a page of their own, each with the values the code checks before the start
-// (start-guards.mjs): `[{ name, attributes, columnsUnknown }]`. `name` is null for a runtime start no recorded process
+// (start-guards.mjs): `[{ name, attributes, modes, columnsUnknown }]`. `name` is null for a runtime start no recorded process
 // accounts for; `columnsUnknown` says the run has no list of the object's columns, so a value may be page state.
 function returningProcesses(fact, byName, run) {
   const { names, guards, columnsUnknown } = fact;
@@ -143,8 +143,8 @@ function returningProcesses(fact, byName, run) {
   const bySite = sites.map((from) => processesStartedAt(from, run));
   const guardsWhere = (test) => siteGuards.filter((_g, i) => test(bySite[i])).flat();
   const started = [...new Set([...names, ...bySite.flat().map((p) => p.name)])].filter((name) => opensPage(byName.get(name)))
-    .map((name) => ({ name, attributes: attributesOf([...guards.filter((g) => g.names.includes(name)), ...guardsWhere((found) => found.some((p) => p.name === name))]) }));
-  const unnamed = bySite.every((found) => found.length) ? [] : [{ name: null, attributes: attributesOf(guardsWhere((found) => !found.length)) }];
+    .map((name) => ({ name, ...checksOf([...guards.filter((g) => g.names.includes(name)), ...guardsWhere((found) => found.some((p) => p.name === name))]) }));
+  const unnamed = bySite.every((found) => found.length) ? [] : [{ name: null, ...checksOf(guardsWhere((found) => !found.length)) }];
   return [...started, ...unnamed].map((p) => ({ ...p, columnsUnknown }));
 }
 // A child page two lists open is folded once per list and reports the same starts each time.
