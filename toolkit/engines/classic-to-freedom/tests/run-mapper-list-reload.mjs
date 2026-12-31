@@ -128,6 +128,21 @@ export function runListReloadChecks({ check, renderVerify, result, opts, fixture
     check(`list reload: the bulk action of ${module} (${dir}) is the one finding of its page`, () => once(found) && found[0].section === `module ${module}`, () => found);
   }
 
+  // ---- the page whose list lost its rows in a browser ----
+  const browser = path.join(fixtures, "list-reload-browser");
+  const { trials } = JSON.parse(fs.readFileSync(path.join(browser, "trials.json"), "utf8"));
+  const lost = (name) => trials.filter((t) => t.case === name && t.after < t.before).length;
+  check("list reload (browser): the list loses rows after both reloads, and keeps them when no reload follows",
+    () => trials.length === 27 && lost("A") === 8 && lost("B") === 8 && lost("C") === 0, () => ["A", "B", "C"].map(lost));
+  const body = fs.readFileSync(path.join(browser, "page.js"), "utf8");
+  const section = (name) => body.split(`/**${name}*/`)[1];
+  const recordedPage = (handlers) => reloads({ main: { schemaName: "UsrReloadRace_Page", args: section("SCHEMA_ARGS"), deps: section("SCHEMA_DEPS"), handlers, ...pageModel({ RowsDS: "UsrReloadRaceRow" }, ["RowsDS"]) } });
+  const reloadStart = section("SCHEMA_HANDLERS").indexOf('if (request.reload !== "none")'), reloadEnd = section("SCHEMA_HANDLERS").indexOf("return next?.handle(request);");
+  const kept = section("SCHEMA_HANDLERS").slice(0, reloadStart) + section("SCHEMA_HANDLERS").slice(reloadEnd);
+  const lostRows = recordedPage(section("SCHEMA_HANDLERS")), keptRows = recordedPage(kept);
+  check("list reload (browser): the code that lost the rows is reported, and the same code without the reload is not",
+    () => reloadStart > 0 && once(lostRows) && keptRows.length === 0, () => [lostRows, keptRows]);
+
   // ---- the verify row ----
   const table = (body) => renderVerify(result, opts, { pages: { main: { ...page(), parentSchemaName: "PageWithTabsFreedomTemplate", viewConfig: { items: [] },
     validators: "{}", converters: "{}", body: "body-clean" } }, modules: formModule(body, DEACTIVATE) }).markdown;

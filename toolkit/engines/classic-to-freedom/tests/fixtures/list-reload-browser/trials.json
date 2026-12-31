@@ -1,0 +1,32 @@
+{
+  "recorded": "2026-12-31",
+  "trials": [
+    {"case": "A", "before": 8, "least": 0, "after": 1, "left": "8", "updated": 7, "seconds": 6.8, "lastReads": ["next page, offset 7: 8", "row read", "row read"]},
+    {"case": "B", "before": 8, "least": 0, "after": 1, "left": "8", "updated": 7, "seconds": 10.9, "lastReads": ["reload, offset 0: aborted", "row read", "next page, offset 7: 8"]},
+    {"case": "C", "before": 8, "least": 8, "after": 8, "left": "12345678", "updated": 7, "seconds": 4.7, "lastReads": ["row read", "row read", "row read"]},
+    {"case": "B", "before": 8, "least": 0, "after": 1, "left": "8", "updated": 7, "seconds": 5, "lastReads": ["reload, offset 0: aborted", "next page, offset 7: 8", "row read"]},
+    {"case": "C", "before": 8, "least": 8, "after": 8, "left": "12345678", "updated": 7, "seconds": 5.7, "lastReads": ["row read", "row read", "row read"]},
+    {"case": "A", "before": 8, "least": 0, "after": 1, "left": "8", "updated": 7, "seconds": 4.7, "lastReads": ["row read", "reload, offset 0: aborted", "next page, offset 7: 8"]},
+    {"case": "C", "before": 8, "least": 8, "after": 8, "left": "12345678", "updated": 7, "seconds": 4.5, "lastReads": ["row read", "row read", "row read"]},
+    {"case": "A", "before": 8, "least": 0, "after": 1, "left": "8", "updated": 7, "seconds": 8.3, "lastReads": ["row read", "next page, offset 7: 8", "row read"]},
+    {"case": "B", "before": 8, "least": 0, "after": 1, "left": "8", "updated": 7, "seconds": 8.5, "lastReads": ["reload, offset 0: aborted", "next page, offset 7: 8", "row read"]},
+    {"case": "A", "before": 8, "least": 1, "after": 1, "left": "8", "updated": 7, "seconds": 3.4, "lastReads": ["reload, offset 0: aborted", "next page, offset 7: 8", "row read"]},
+    {"case": "B", "before": 8, "least": 1, "after": 1, "left": "8", "updated": 7, "seconds": 3.4, "lastReads": ["row read", "reload, offset 0: aborted", "next page, offset 7: 8"]},
+    {"case": "C", "before": 8, "least": 8, "after": 8, "left": "12345678", "updated": 7, "seconds": 3.8, "lastReads": ["row read", "row read", "row read"]},
+    {"case": "B", "before": 8, "least": 1, "after": 1, "left": "8", "updated": 7, "seconds": 3.4, "lastReads": ["row read", "reload, offset 0: aborted", "next page, offset 7: 8"]},
+    {"case": "C", "before": 8, "least": 8, "after": 8, "left": "12345678", "updated": 7, "seconds": 3.4, "lastReads": ["row read", "row read", "row read"]},
+    {"case": "A", "before": 8, "least": 0, "after": 1, "left": "8", "updated": 7, "seconds": 3.7, "lastReads": ["row read", "reload, offset 0: aborted", "next page, offset 7: 8"]},
+    {"case": "C", "before": 8, "least": 8, "after": 8, "left": "12345678", "updated": 7, "seconds": 4.1, "lastReads": ["row read", "row read", "row read"]},
+    {"case": "A", "before": 8, "least": 1, "after": 1, "left": "8", "updated": 7, "seconds": 3.4, "lastReads": ["row read", "reload, offset 0: aborted", "next page, offset 7: 8"]},
+    {"case": "B", "before": 8, "least": 1, "after": 1, "left": "8", "updated": 7, "seconds": 3.3, "lastReads": ["row read", "reload, offset 0: aborted", "next page, offset 7: 8"]},
+    {"case": "A", "before": 8, "least": 0, "after": 1, "left": "8", "updated": 7, "seconds": 4.3, "lastReads": ["reload, offset 0: aborted", "next page, offset 7: 8", "row read"]},
+    {"case": "B", "before": 8, "least": 1, "after": 1, "left": "8", "updated": 7, "seconds": 3.8, "lastReads": ["reload, offset 0: aborted", "next page, offset 7: 8", "row read"]},
+    {"case": "C", "before": 8, "least": 8, "after": 8, "left": "12345678", "updated": 7, "seconds": 5.1, "lastReads": ["row read", "row read", "row read"]},
+    {"case": "B", "before": 8, "least": 1, "after": 1, "left": "8", "updated": 7, "seconds": 3.9, "lastReads": ["row read", "reload, offset 0: aborted", "next page, offset 7: 8"]},
+    {"case": "C", "before": 8, "least": 8, "after": 8, "left": "12345678", "updated": 7, "seconds": 3.5, "lastReads": ["row read", "row read", "row read"]},
+    {"case": "A", "before": 8, "least": 8, "after": 8, "left": "12345678", "updated": 7, "seconds": 4, "lastReads": ["row read: aborted", "reload, offset 0: 12345678", "row read"]},
+    {"case": "C", "before": 8, "least": 7, "after": 8, "left": "12345678", "updated": 7, "seconds": 4.9, "lastReads": ["row read", "row read", "row read"]},
+    {"case": "A", "before": 8, "least": 1, "after": 1, "left": "8", "updated": 7, "seconds": 4.5, "lastReads": ["row read", "reload, offset 0: aborted", "next page, offset 7: 8"]},
+    {"case": "B", "before": 8, "least": 0, "after": 8, "left": "12345678", "updated": 7, "seconds": 3.9, "lastReads": ["row read: aborted", "reload, offset 0: 12345678", "row read"]}
+  ]
+}
