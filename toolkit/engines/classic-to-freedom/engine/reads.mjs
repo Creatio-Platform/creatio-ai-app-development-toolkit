@@ -79,7 +79,7 @@ export const slugKey = (key) => slugify(key);
 //   `reachability` — one per `onstand` key that is a READ: config records that live in no page body.
 //   `dashboards`   — ONE per run, when the plan moves any: `DashboardMigrationLog` is a stand table the
 //                    migration PROCESS writes, so no page read can see it and the gate has no other source.
-// An `onstand` key marked `recordedBy: "builder"` is NOT a read and gets no file. Its value is an outcome the
+// A key marked `recordedBy: "builder"` is NOT a read and gets no file. Its value is an outcome the
 // build agent observed (a card widget the converter placed); nothing on the stand answers it afterwards, so
 // sending the read-only read-back agent after it would be sending it after a value it cannot fetch. The keys are
 // still NAMED in the rendered plan, as the builder's to record — dropping them silently would trade one missing
@@ -129,7 +129,7 @@ function walkGroups(groups) {
     const vk = r.vk;
     if (!vk) continue;
     if (vk.type === "rule") addRuleRead(vk, key, ruleKeys, entityRules);
-    else if (READ_VK_TYPES.has(vk.type) && vk.evidence && !reach.has(vk.evidence)) reach.set(vk.evidence, vk);
+    else if ((READ_VK_TYPES.has(vk.type) || vk.recordedBy === "builder") && vk.evidence && !reach.has(vk.evidence)) reach.set(vk.evidence, vk);
     else if (vk.type === "evidence" && vk.id && !evidenceIds.includes(vk.id)) evidenceIds.push(vk.id);
     else if (vk.type === "dashboards") addDashboards(dashboards, vk);
   }
@@ -349,8 +349,8 @@ export function renderReadPlan(plan, dir) {
   if (plan.builderRecorded?.length) {
     L.push("", "**Not reads — the BUILD agent records these**", "",
       "| Key | What it records |", "| --- | --- |",
-      ...plan.builderRecorded.map((b) => `| \`${b.reachabilityKey}\` | ${b.what} — the outcome the build agent`
-        + " observed when it ran the converter; the stand does not answer it afterwards, so there is nothing to read back |"),
+      ...plan.builderRecorded.map((b) => `| \`${b.reachabilityKey}\` | ${b.what} — the build agent records what it`
+        + " observed; the stand does not answer it afterwards, so there is nothing to read back |"),
     "", `Their values go in \`${RECORDED_SKELETON_FILE}\` beside this folder, written for you with each key already`
       + " present and `null` — replace each `null` with what the build agent recorded. A key left `null` keeps its"
       + " row unconfirmed.");

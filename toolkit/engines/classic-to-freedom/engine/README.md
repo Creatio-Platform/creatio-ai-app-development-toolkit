@@ -640,6 +640,11 @@ own, a `data-on-open:` id for a page that writes nothing); other modes list them
 reads the questions without their answers (`withoutAnswers`), so recording an answer leaves the approved version
 as it was, while adding, removing or rewording a question moves it.
 
+A page whose Classic code reacts to a changed row of a detail (`row-change.mjs`) owes two rows per detail. `rowchange` reads
+the built handlers: the event of the row, and the requests of the changes the platform sends no event for. `rowchangecheck`
+reads the live check the builder records in `recorded.json` under `rowChange:<pageKey>:<detail>`; a list edited in place
+owes the edit in the list too.
+
 **Questions after approval (`Plan question:`).** Every `Kind: answer` entry of decisions.md that follows the first
 entry with a non-empty `Approved by:` is a question the build stopped on (`questionsAfterApproval` in
 `directives.mjs`). Its `Plan question:` line is `missed` or `build-only — <what the build learned>`; any other

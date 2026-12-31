@@ -34,6 +34,7 @@ import { CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, DATA_ON_OPEN_CHOICES, 
 import { DIRECTIVE_FILED, DIRECTIVE_JUDGED, DIRECTIVE_REQUIRES, RUN_SCOPE, directiveCovers, directiveRowId, premiseId, userDecision } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
 import { PROCESS_KIND, PROCESS_VK_RESOLVERS, processPagePlanLines, processPageRows, recordColumnOf } from "./process-page.mjs";
+import { ROW_CHANGE_VK_RESOLVERS, rowChangePlanLines, rowChangeRows } from "./row-change.mjs";
 import { previewPagePlanLines, previewPageRows } from "./preview-page.mjs";
 import { BLOCK_ROWS_RULE, CONTENT_ROWS, holdsBlocks, stretchedBlocks } from "./block-sizing.mjs";
 import { OPEN_EDIT_VK_RESOLVERS, declinesObject, openEditPagePlanLines, openEditPageRows, openEditSaveRows, openEditOtherTypeRows, openEditTypeRows, opensSharedDefault } from "./open-edit-page.mjs";
@@ -2679,6 +2680,7 @@ function renderPlanWith(result, opts) {
     "", renderDesignSpec(result, { ...opts, embedded: true, listPageOnly: true }), "",
     ...renderMiniPageMapping(result),
     ...previewPagePlanLines(result.previewPage, esc),
+    ...rowChangePlanLines(pagesWithFact(result, "rowChanges"), esc),
   );
   // the root form is the `main` page, though `formOnly` renders it as a fold does
   if (reusesCard(opts)) P.push("", ...reusedCardLines(result, opts, entity), "");
@@ -2937,7 +2939,7 @@ function buildCoverageRows(cs, pm, result, regionOf, pageKey) {
   // unverified. This is what stops `--verify` exiting 0 while a card widget is still unconverted.
   // The key is scoped by BOTH recordId and widgetKey: the same widgetKey can legitimately recur under different
   // recordId's (the recordId-batching model), so keying by widgetKey alone would collapse two widgets into one gate.
-  // `recordedBy: "builder"` — the ONE on-stand key that is not a stand READ: its value is what the build agent
+  // `recordedBy: "builder"` marks a key that is not a stand READ: its value is what the build agent
   // observed running `ConvertCardWidgetsProcess`, and nothing on the stand answers it afterwards. reads.mjs
   // partitions on this so the read-only read-back agent is never sent after a value it cannot fetch; the row is
   // still named, as the builder's to record.
@@ -4225,6 +4227,9 @@ export function checklistGroups(result, opts = {}) {
   if (!declinesObject(result.openEditPage)) return plannedGroups(result, opts);
   return openEditObjectGroups(result.openEditPage, reusesCard(opts) ? SECTION_KEY : "main", statusCtx(result, opts));
 }
+// What each page that reacts to a changed row of a list owes, on that page's own key.
+const rowChangeGroups = (result, ctx) => pagesWithFact(result, "rowChanges").filter((p) => p.pageKey)
+  .map(({ pageKey, found }) => pageGroup(pageKey, "A row of a list changes", rowChangeRows(found, pageKey, esc), ctx));
 // Every deliverable the engine plans for the page tree, also when the user refused them: what a recorded decision may name.
 export function plannedGroups(result, opts = {}) {
   const cs = result.changeSet || {};
@@ -4248,6 +4253,7 @@ export function plannedGroups(result, opts = {}) {
   // Form — Layout (top-level tab/region placement) + Coverage (machine-verifiable counts/components) — see helpers.
   const regionOf = regionResolver(cs.viewConfigDiff || [], cs.resources || {});
   G("Form — Layout (by tab/region)", buildLayoutGroupRows(cs, regionOf));
+  if (isMain) groups.push(...rowChangeGroups(result, ctx));
   // Base fields the template already ships that the client schema reconfigured: changes to APPLY onto the
   // existing field, so they are build rows and not ⚠ Confirm questions. No `vk`, like every other Layout row.
   G("Form — Base-field overrides", (cs.baseFieldOverrides || [])
@@ -6785,7 +6791,8 @@ function pageCode(ctx) {
 const VK_CATEGORY = [[VK_STRUCTURAL, resolveStructuralVk], [VK_COUNT, resolveCountVk], [VK_COMPONENT, resolveComponentVk],
   [VK_RULE, resolveRuleVk], [VK_DASHBOARDS, resolveDashboardsVk], [VK_ONSTAND, resolveOnstandVk],
   [VK_PLACEMENT, resolvePlacementVk], [VK_ENTITY, resolveEntityVk], [VK_PROCESS_PARAMS, resolveProcessParametersVk], [VK_CHILDPAGE, resolveChildPageVk], [VK_EVIDENCE, resolveEvidenceVk]];
-const VK_BY_TYPE = new Map([["detailfilter", (vk, ctx) => resolveQuickFilterVk(vk, ctx, "detail")], ["readonly", resolveReadonlyVk], ["rowtoolbar", resolveRowToolbarVk], ["rowlinks", resolveRowLinksVk], ["listsort", resolveListSortVk],
+const VK_BY_TYPE = new Map([...ROW_CHANGE_VK_RESOLVERS.map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc })]),
+  ["detailfilter", (vk, ctx) => resolveQuickFilterVk(vk, ctx, "detail")], ["readonly", resolveReadonlyVk], ["rowtoolbar", resolveRowToolbarVk], ["rowlinks", resolveRowLinksVk], ["listsort", resolveListSortVk],
   ["handler", resolveHandlerVk], ["pagecode", resolvePageCodeVk], ["vmattr", resolveVmAttrVk], ["layout", resolveLayoutVk], ["cardnative", resolveCardNativeVk],
   ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["inheritedcondition", resolveInheritedConditionVk], ["quality", resolveQualityVk], ["servercode", resolveServerCodeVk], ["blockheight", resolveBlockHeightVk],
   ["unrouted", resolveUnroutedVk], ["premise", resolvePremiseVk], ["adjustment", resolveAdjustmentVk],

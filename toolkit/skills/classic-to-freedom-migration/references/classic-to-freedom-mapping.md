@@ -704,12 +704,39 @@ page's own layer declares becomes a decision.
 | `businessRules` visibility/editability/required | Page or entity business rule. |
 | Simple dependent lookup | Entity business rule with `apply-filter` when supported. A Classic FILTRATION filters the lookup on ONE page, but Freedom page rules have no lookup filter, so the entity rule applies on ALL pages and lists of the object. Ask the user first (the plan's `object-wide-scope` ⚠ Confirm row). If they decline, do not build it: record the answer as its own `D<N>` (not migrated — add manually: Freedom page rules have no lookup filter) and close the `Entity business rules × N` row `wont-do` under it — `manifest.deliverableStatus` key `<pageKey>#entity-rules` at plan approval, `--decide D<N> --wont-do --row <task>:<n>` on that row during the build. The page's own `Business rules × N` row (`<pageKey>#business-rules`) is a separate deliverable and is still built. |
 | `onEntityInitialized`, `init`, `onSaved`, `save` overrides | Freedom request handlers for equivalent lifecycle requests. |
+| `onDetailChanged`, a detail's `subscriber` | The handlers of *A detail row changes* below; never a reaction to the list's reload. |
 | Button click methods | Freedom button bound to a request handler. |
 | Sandbox messages | Handler-mediated communication, shared service, or explicit event replacement design. |
 | Process launch | Freedom handler calling the existing process/service. |
 | Service call | Freedom handler using the approved service/client pattern. |
 | Permission-driven UI | Backend permission check plus Freedom handler/rule state; do not rely only on hidden controls. |
 | Complex validation | Freedom validator or backend validation, depending on whether it must block persistence globally. |
+
+### A detail row changes
+
+Classic calls `onDetailChanged` (and the detail's `subscriber`) after a row of a detail was saved, added or deleted. The
+page typically recalculates a total there. The plan lists each such detail under *Pages that recalculate when a row of a
+list changes*, and the page owes two rows for it.
+
+**The handlers.** Read `get-guidance name=page-schema-list-row-changes` (clio) and build them as it says: the event of the
+row, plus the requests of the changes the platform sends no event for. The plan and the row name these requests. Do NOT
+react to the list's reload and do NOT compare the list with a remembered one: both lose changes.
+
+**The live check.** Use a row you add for it: add the row, then change that row, then delete that row, and leave the rows
+that were there alone. Before each change open the record again, so the change is the first action. Compute the value
+from the rows (`expected`), compare the page and the database with it, and write all of them to `recorded.json` under the
+key `rowChange:<page key>:<detail schema>` (`any` in place of the schema when the page reacts to every detail):
+
+```json
+{ "attribute": "PDS_UsrAmount",
+  "add": { "before": 100, "expected": 110, "page": 110, "database": 110 },
+  "change": { "before": 110, "expected": 120, "page": 120, "database": 120 },
+  "editInList": { "before": 120, "expected": 125, "page": 125, "database": 125 },
+  "delete": { "before": 125, "expected": 100, "page": 100, "database": 100 } }
+```
+
+Delete with the list's toolbar. `editInList` is owed only by a list edited in place.
+An action the list does not offer is `{ "notApplicable": "<why>" }`; `editInList` cannot be ruled out this way.
 
 ## Planning Rules
 

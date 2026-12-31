@@ -39,7 +39,7 @@ export function pageCodeOf(layers) {
   // method name → its bodies, the effective one first
   const methods = new Map();
   for (const { nodes } of read) for (const [name, node] of nodes.methods) methods.set(name, [node, ...(methods.get(name) || [])]);
-  return { methods, diffs: read.map((l) => l.nodes.diff).reverse() };
+  return { methods, diffs: read.map((l) => l.nodes.diff).reverse(), details: read.map((l) => l.nodes.details) };
 }
 // Whether a page layer, or a page it extends, mixes in the process API.
 export const mixesInProcessApi = (layers) => (layers || []).some((l) => (l?.mixinDefs || [])
