@@ -35,6 +35,7 @@ import { DIRECTIVE_FILED, DIRECTIVE_JUDGED, DIRECTIVE_REQUIRES, RUN_SCOPE, direc
 import { isFiledGateRow } from "./split.mjs";
 import { PROCESS_KIND, PROCESS_VK_RESOLVERS, processPagePlanLines, processPageRows, recordColumnOf } from "./process-page.mjs";
 import { previewPagePlanLines, previewPageRows } from "./preview-page.mjs";
+import { BLOCK_ROWS_RULE, CONTENT_ROWS, holdsBlocks, stretchedBlocks } from "./block-sizing.mjs";
 import { OPEN_EDIT_VK_RESOLVERS, declinesObject, openEditPagePlanLines, openEditPageRows, openEditSaveRows, openEditOtherTypeRows, openEditTypeRows, opensSharedDefault } from "./open-edit-page.mjs";
 import { LAUNCHED_VK_RESOLVERS, launchedProcessNames, launchedProcessesPlanLines, launchedProcessesRows } from "./launched-processes.mjs";
 import { IDENT, calledIn, codeOnly, reEsc } from "../../_page-quality/engine/sourcetext.mjs";
@@ -1042,7 +1043,7 @@ function childFormRecommendation(cs, fields, opts) {
   if (choice === "mini")
     return [`> **Recommendation — small child form (${n} field${n === 1 ? "" : "s"}, < 15, flat):** open this related-list child as an **edit mini page (\`${CHILD_TEMPLATE_SCHEMA.mini}\` — "Mini page") / modal** — a lightweight quick-add shell — rather than a full record page. Confirm the desired shell before building.`, ""];
   const why = hasTabs || nDetails ? "it has tabs / related lists" : `${n} inputs (>= 15)`;
-  return [`> **Recommendation — child form (${n} field${n === 1 ? "" : "s"}):** build this related-list child on the **Grid page template (\`${CHILD_TEMPLATE_SCHEMA.grid}\`)** — ${why}, so a full-width grid suits it better than the narrow left-profile default or a mini page. Confirm before building.`, ""];
+  return [`> **Recommendation — child form (${n} field${n === 1 ? "" : "s"}):** build this related-list child on the **Grid page template (\`${CHILD_TEMPLATE_SCHEMA.grid}\`)** — ${why}, so a full-width grid suits it better than the narrow left-profile default or a mini page. Confirm before building. Block heights: ${BLOCK_ROWS_RULE}.`, ""];
 }
 
 // Header-template recommendation: a WIDE/populated Classic Header block (the mapper's `headerLayout === "wide"`
@@ -1804,7 +1805,7 @@ const FREEDOM_TARGET = {
   "set-values": "handler setting the view-model attribute(s)",
   "filter-build": "data-source filter (built in a handler when it is dynamic)",
   "sys-setting": "read the system setting on the Freedom side — do not inline its current value",
-  refresh: "`crt.LoadDataRequest` / data-source reload from a handler",
+  refresh: "`crt.LoadDataRequest` from a handler; `refreshDataConfig` keeps the open record; no reload of a list after `sdk.Model` writes of its rows",
   passthrough: "confirm template provides it",
 };
 // Every key above is a category `categorize` can actually return, i.e. one backed by body evidence. Do NOT add an
@@ -6523,13 +6524,28 @@ export function resolveCardNativeVk(vk, ctx) {
   if (!missing.length) return ["✅ Done", `${all.length} native card control(s) present by element name`, "ok"];
   return ["⚠ verify", `${all.length - missing.length}/${all.length} native card controls found by element name — missing: ${missing.map(esc).join(", ")}`, "unverified"];
 }
+// The pages the table shows, each once; `run` is the run itself, not a page.
+const builtPageKeys = (groups) => [...new Set(groups.map((g) => g.pageKey).filter((k) => k && k !== "run"))];
 // THE CODE QUALITY GROUPS are verify-only: one per page the table already shows, appended when the built pages are
 // checked. They measure how the plan's rows were written and add no row of their own to build, so they stay out of
 // `checklistGroups` — the plan, the task cut, a split's coverage and every task's digest never see them. An open one
 // still becomes a repair task, because those are cut from the verify rows.
 function codeQualityGroups(planGroups, opts, root) {
-  const pageKeys = [...new Set(planGroups.map((g) => g.pageKey).filter((k) => k && k !== "run"))];
-  return pageKeys.map((k) => pageGroup(k, "Code quality", codeQualityRows(opts, k, root), opts));
+  return builtPageKeys(planGroups).map((k) => pageGroup(k, "Code quality", codeQualityRows(opts, k, root), opts));
+}
+// THE PAGE LAYOUT GROUPS, verify-only like the code-quality ones: one row per page, on whether its blocks of fields
+// are as high as their fields. A list page holds no block of fields.
+function pageLayoutGroups(planGroups, opts) {
+  const rows = [{ deliverableId: "layout:block-height", label: "[layout] block-height — each block of fields is as high as its fields", vk: { type: "blockheight" } }];
+  return builtPageKeys(planGroups).filter(holdsBlocks).map((k) => pageGroup(k, "Page layout", rows, opts));
+}
+export function resolveBlockHeightVk(vk, ctx) {
+  const viewConfig = entryObject(ctx.page)?.viewConfig;
+  if (!viewConfig) return ["☐ confirm on-stand", "the page was not read back or is reported as NOT BUILT, so its block heights were not checked", "skip"];
+  const found = stretchedBlocks(viewConfig, (n) => VERIFY_FIELD_RE.test(n.type || ""));
+  if (!found.length) return ["✅ Done", "no row that shares the window's height holds a block of fields above another block", "ok"];
+  const named = found.map((f) => `\`${esc(f.grid)}\` (\`rows: ${esc(JSON.stringify(f.rows))}\`) stretches ${f.blocks.map((b) => "`" + esc(b) + "`").join(", ")}`);
+  return ["⚠ verify", `${named.join("; ")} — set \`"rows": "${CONTENT_ROWS}"\` on the container, or record a decision (\`--decide D<N>\`) that accepts it`, "unverified"];
 }
 // SERVER CODE GROUPS, verify-only like the code-quality ones: one per page whose build task created a C# schema
 // (`Schema created:`), one row per rule, holding that page's schemas. The sources come from the read-back
@@ -6773,7 +6789,7 @@ const VK_CATEGORY = [[VK_STRUCTURAL, resolveStructuralVk], [VK_COUNT, resolveCou
   [VK_PLACEMENT, resolvePlacementVk], [VK_ENTITY, resolveEntityVk], [VK_PROCESS_PARAMS, resolveProcessParametersVk], [VK_CHILDPAGE, resolveChildPageVk], [VK_EVIDENCE, resolveEvidenceVk]];
 const VK_BY_TYPE = new Map([["detailfilter", (vk, ctx) => resolveQuickFilterVk(vk, ctx, "detail")], ["readonly", resolveReadonlyVk], ["rowtoolbar", resolveRowToolbarVk], ["rowlinks", resolveRowLinksVk], ["listsort", resolveListSortVk],
   ["handler", resolveHandlerVk], ["pagecode", resolvePageCodeVk], ["vmattr", resolveVmAttrVk], ["layout", resolveLayoutVk], ["cardnative", resolveCardNativeVk],
-  ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["inheritedcondition", resolveInheritedConditionVk], ["quality", resolveQualityVk], ["servercode", resolveServerCodeVk],
+  ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["inheritedcondition", resolveInheritedConditionVk], ["quality", resolveQualityVk], ["servercode", resolveServerCodeVk], ["blockheight", resolveBlockHeightVk],
   ["unrouted", resolveUnroutedVk], ["premise", resolvePremiseVk], ["adjustment", resolveAdjustmentVk],
   ...[...PROCESS_VK_RESOLVERS, ...LAUNCHED_VK_RESOLVERS, ...OPEN_EDIT_VK_RESOLVERS].map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc, opRequest, sendsRequestList, pageCode })])]);
 export function resolveVk(vk, ctx) {
@@ -7228,15 +7244,15 @@ function withTextCheck(verdict, vk, ctx) {
   if (substituted.length) return [verdict[0], `${ev}; caption text kept under the page's own key: ${substituted.join(", ")}`, ...verdict.slice(2)];
   return verdict;
 }
-// The row types that lint the run's code: a finding that does not block is a note, not a check to make by hand.
-const CODE_LINT_TYPES = new Set(["quality", "servercode"]);
+// The row types that lint what the run built: a finding that does not block is a note, not a check to make by hand.
+const BUILT_LINT_TYPES = new Set(["quality", "servercode", "blockheight"]);
 function rowKindOf(r, outcome, mark) {
   if (r.na) return "na";
   if (r.info) return "info";
   if (mark === ACCEPTED_IMPORT_MARK) return "confirm";
   // A Code quality row that does not block is a note about the page's code, never a plan item to confirm by hand —
   // except a rule with a manual check whose findings it lists (`manualCheckCell`).
-  if (outcome === "skip" && CODE_LINT_TYPES.has(r.vk?.type)) {
+  if (outcome === "skip" && BUILT_LINT_TYPES.has(r.vk?.type)) {
     return r.vk.manualCheck && mark === `☐ confirm ${r.vk.manualCheck.when}` ? "confirm" : "info";
   }
   if (outcome === "skip") return "confirm";
@@ -7430,7 +7446,7 @@ export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) 
   const premiseTally = verifyTally();
   const premises = premiseGroups(result, opts);
   const groups = declinesObject(result.openEditPage) ? planGroups
-    : [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...serverCodeGroups(allPlanGroups, opts, opts.scopePageKey), ...premises, ...adjustmentGroups(opts)];
+    : [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...pageLayoutGroups(planGroups, opts), ...serverCodeGroups(allPlanGroups, opts, opts.scopePageKey), ...premises, ...adjustmentGroups(opts)];
   const L = []; let n = 0;
   // EVERY row, not only the open ones: the final report the orchestrated run closes on needs the
   // ☐ confirm-on-stand rows (they are the manual follow-up list) and the ✅ count (what was confirmed), which the

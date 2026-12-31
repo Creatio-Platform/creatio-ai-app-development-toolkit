@@ -27,6 +27,7 @@ import { runPlanAdjustmentChecks } from "./run-mapper-plan-adjustments.mjs";
 import { runModuleDepChecks } from "./run-mapper-module-deps.mjs";
 import { runModuleClosureChecks } from "./run-mapper-module-closure.mjs";
 import { runModuleReexportChecks } from "./run-mapper-module-reexports.mjs";
+import { runBlockSizingChecks } from "./run-mapper-block-sizing.mjs";
 import { runVerifyFalseNegativeChecks, runCaptionKeyChecks, runEntityRuleChecks } from "./run-mapper-verify-false-negatives.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -7456,6 +7457,9 @@ check("method evidence: filter construction / system-setting read / data refresh
   && idiomStub("readSetting").evidence.kinds.includes("sys-setting")
   && idiomStub("refreshIt").evidence.kinds.includes("refresh"),
   () => idiomRun.changeSet.handlerStubs.map((h) => ({ m: h.sourceMethod, k: h.evidence?.kinds })));
+check("custom methods: the refresh target keeps the open record and sends no reload for rows written through `sdk.Model`",
+  /\| refreshIt \|.*`refreshDataConfig` keeps the open record; no reload of a list after `sdk\.Model` writes of its rows/.test(idiomRun.designSpec),
+  () => idiomRun.designSpec.split("\n").filter((l) => l.includes("refreshIt")));
 check("method evidence: `new Terrasoft.EntitySchemaQuery(…)` (a NewExpression) is recognised as an ESQ query",
   idiomStub("queryIt").evidence.kinds.includes("esq") && idiomStub("queryIt").category === "query/filter");
 
@@ -11003,6 +11007,7 @@ runDashboardWidgetChecks({ check, runMigrate, FIX,
 runModuleDepChecks({ check, verifyCtx, resolveVk, FIX });
 runModuleClosureChecks({ check, verifyCtx, resolveVk, FIX });
 runModuleReexportChecks({ check, verifyCtx, resolveVk, FIX });
+runBlockSizingChecks({ check, verifyCtx, resolveVk, renderVerify, result: pgRun, opts: pgOpts, childPlan: wideChild, FIX });
 
 /* ---- COMPONENT rows: D6's tri-state (`feature` / `dcm-bar` / `dcm-next`) ----
    `resolveComponentVk` had no `ctx.entryAbsent` branch, unlike `resolveFormPageVk` / `resolveImageVk` /
