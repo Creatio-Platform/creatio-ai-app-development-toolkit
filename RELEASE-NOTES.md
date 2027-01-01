@@ -8,7 +8,7 @@ To cut a release: open a release preparation PR that adds a new `## X.Y.Z (date)
 
 ---
 
-## 2.0.1 (2026-12-31)
+## 2.0.1 (2027-01-04)
 
 ![On Windows, the Toolkit finds clio.cmd first on PATH and starts it through cmd.exe for migration checks](https://raw.githubusercontent.com/Creatio-Platform/creatio-ai-app-development-toolkit/main/docs/assets/release-2.0.1-banner.png)
 
