@@ -39,7 +39,7 @@ The product judgement for each kind of page: the one question it answers, when t
 
 - **Answers:** what is the state of this area now, and does anything need me. A dashboard is one screen used daily or weekly; if it needs scrolling or explaining, it is a report.
 - **Use when** someone checks a domain repeatedly and leaves when nothing is wrong. **Not when** the person always comes to do one thing — give them that thing (worklist).
-- **Shape:** the list page's Dashboard component, a dashboard page, or a home page; a section home is titled groups ("Needs attention", "Performance"). Chart type: *Which chart* in `design-judgement.md`.
+- **Shape:** the list page's Dashboard component, a dashboard page, or a home page. A home page has one of five kinds, chosen by the work of the person who opens it: *Choose the kind* in `page-home.md`. Chart type: *Which chart* in `design-judgement.md`.
 - **The user owns the layout:** a dashboard's title is a selector over the dashboards folder, not the page heading; widget size and colour scheme are user settings, so the layout must survive a resize. Filters are set per widget in its data settings; there is no filter bar to draw. A list on an overview is capped and links to the full list.
 - **Groups sit tight (pass/fail on the rendered page).** Each group caption sits directly above its own row with the standard small gap, the rows are separated by one gap size, and the content keeps the page's inner padding: no band of bare background under the title or between a caption and its widgets, and no caption closer to the row above than to its own. A group caption is optional; a page with one group needs none.
 - **Traps:** nothing set apart, so nothing leads; metrics included because they were available; a chart answering no question; a widget titled with a headline instead of a report name ("Cases by channel"); a zero or undefined change shown in a good/bad colour; colour meaning up/down instead of good/bad (rising days-in-stage is bad).
@@ -112,7 +112,8 @@ The product judgement for each kind of page: the one question it answers, when t
 - **Use** the product sections for system settings, lookups and permissions; an app's own settings page is a form page of grouped expansion panels.
 - **Rules:**
   - Group by what the person wants to achieve, not by owning service.
-  - State each setting's effect next to it.
+  - State each setting's effect where the user meets it: a tooltip (`i`) on the field, or one short line under the field when every visit needs it, plus one line under the group's caption that says what the group does. Never a second column of explanations: it takes the place of fields and breaks the rhythm of the rows.
+  - The fields fill two columns, so a group reads as pairs.
   - Show the effective value, including inherited or overridden.
   - For permissions, show what a role can actually do, not only the grant.
   - Keep dangerous settings apart and confirm them.

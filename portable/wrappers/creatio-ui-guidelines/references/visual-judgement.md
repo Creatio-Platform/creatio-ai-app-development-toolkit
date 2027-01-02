@@ -39,7 +39,7 @@ Use the quietest lever that works, in this order: position and space, weight, a 
 
 ## Proportion, density and grouping
 
-**Fixed plus fluid.** A native record page has one fixed-width side column and one content area that takes the remaining width. Exactly one area absorbs the slack, and the content area must still read at its narrowest, with a right panel open.
+**Fixed plus fluid.** A native record page has one fixed-width side column and one content area that takes the remaining width. Exactly one area absorbs the slack, and the content area must read at the check window (*Terms* in `SKILL.md`).
 
 - Form beside a chart at equal width, three equal columns of unrelated content, or labels wrapping in a narrow content column → wrong proportions.
 - Cannot say in one line why a block is its size and place ("that is the cell it landed in") → nobody decided; decide.

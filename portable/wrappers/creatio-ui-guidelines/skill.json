@@ -7,8 +7,11 @@
     "chart-widget",
     "core-rules",
     "dashboard-and-home-page-layout",
+    "home-page",
+    "indicator-widget",
     "lookup-colors",
     "page-creation",
+    "page-modal-size",
     "page-modification-actions",
     "page-modification-containers",
     "page-modification-design",
@@ -20,11 +23,13 @@
     "page-modification-labels-and-text-details",
     "page-modification-layout",
     "page-modification-layout-details",
+    "page-modification-overview",
     "page-modification-widgets",
     "page-schema-resources",
     "process-dynamic-case",
     "product-telemetry",
     "related-list",
+    "related-page-binding",
     "widget-color-and-icon"
   ]
 }

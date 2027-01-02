@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -78,6 +79,7 @@ Tasks move through New, Active, and Done.
 ### 7.2 Workplace analytics
 
 - home page: Team overview
+  - kind: State of affairs — the lead checks that nothing is wrong and leaves
   - scope: how the whole team is performing right now
   - widgets: metric — total tasks; metric — open tasks; metric — overdue tasks; metric — completed this month; metric — tasks due this week; chart — tasks by status (donut); chart — tasks by assignee (bar); chart — tasks created per week (column); chart — tasks by priority (bar); list — recent activity
 
@@ -202,16 +204,23 @@ class TestValidateRequirementsDocAnalytics(unittest.TestCase):
             validate_requirements_doc(doc)
         self.assertIn("widgets", str(ctx.exception).lower())
 
-    def test_too_few_widgets_on_72_home_page_is_rejected(self):
-        # The §7.2 home page aggregates the whole app — it needs at least 10 widgets;
-        # a 9-widget home page fails.
-        doc = VALID_DOC.replace(
-            "chart — tasks by priority (bar); list — recent activity",
-            "chart — tasks by priority (bar)",
-        )
-        with self.assertRaises(WorkflowError) as ctx:
-            validate_requirements_doc(doc)
-        self.assertIn("at least 10 widgets", str(ctx.exception))
+    def test_home_page_kind_replaces_a_widget_count(self):
+        # A home page shows the blocks its kind needs, so a short list of widgets is valid.
+        few = re.sub(r"  - widgets: metric — total tasks;.*", "  - widgets: metric — completed this month; list — overdue tasks", VALID_DOC)
+        self.assertNotEqual(VALID_DOC, few)
+        validate_requirements_doc(few)
+        for kind in ("Decision center", "My day", "State of affairs", "Flow", "Start page", "flow"):
+            with self.subTest(kind=kind):
+                validate_requirements_doc(few.replace("kind: State of affairs", f"kind: {kind}"))
+
+    def test_home_page_without_one_of_the_five_kinds_is_rejected(self):
+        line = "  - kind: State of affairs — the lead checks that nothing is wrong and leaves\n"
+        for replacement in ("", "  - kind:\n", "  - kind: Worklist\n", "  - kind: Flowchart\n"):
+            with self.subTest(replacement=replacement):
+                doc = VALID_DOC.replace(line, replacement)
+                with self.assertRaises(WorkflowError) as ctx:
+                    validate_requirements_doc(doc)
+                self.assertIn("'kind:'", str(ctx.exception))
 
     def test_widgets_missing_on_leading_dashboard_is_rejected(self):
         # Symmetric to the above but strips the 7.1 (leading) dashboard's widgets,
@@ -348,6 +357,7 @@ class TestValidateRequirementsDocAnalytics(unittest.TestCase):
         sec72 = (
             "### 7.2 Workplace analytics\n\n"
             "- home page: Team overview\n"
+            "  - kind: State of affairs — the lead checks that nothing is wrong and leaves\n"
             "  - scope: how the whole team is performing right now\n"
             "  - widgets: metric — total tasks; metric — open tasks; metric — overdue tasks; metric — completed this month; metric — tasks due this week; chart — tasks by status (donut); chart — tasks by assignee (bar); chart — tasks created per week (column); chart — tasks by priority (bar); list — recent activity\n\n"
         )
@@ -360,6 +370,7 @@ class TestValidateRequirementsDocAnalytics(unittest.TestCase):
         # 7.2 must not be empty: drop its home-page block, leaving 7.1 intact.
         doc = VALID_DOC.replace(
             "- home page: Team overview\n"
+            "  - kind: State of affairs — the lead checks that nothing is wrong and leaves\n"
             "  - scope: how the whole team is performing right now\n"
             "  - widgets: metric — total tasks; metric — open tasks; metric — overdue tasks; metric — completed this month; metric — tasks due this week; chart — tasks by status (donut); chart — tasks by assignee (bar); chart — tasks created per week (column); chart — tasks by priority (bar); list — recent activity\n",
             "",
@@ -373,8 +384,10 @@ class TestValidateRequirementsDocAnalytics(unittest.TestCase):
         # under 7.2 (the mistake this guard exists for) must be rejected.
         doc = VALID_DOC.replace(
             "- home page: Team overview\n"
+            "  - kind: State of affairs — the lead checks that nothing is wrong and leaves\n"
             "  - scope: how the whole team is performing right now\n",
             "- dashboard: Team overview\n"
+            "  - kind: State of affairs — the lead checks that nothing is wrong and leaves\n"
             "  - access rights: All Employees\n"
             "  - scope: how the whole team is performing right now\n",
         )
@@ -387,8 +400,10 @@ class TestValidateRequirementsDocAnalytics(unittest.TestCase):
         # an `access rights:` line under 7.2 must be rejected.
         doc = VALID_DOC.replace(
             "- home page: Team overview\n"
+            "  - kind: State of affairs — the lead checks that nothing is wrong and leaves\n"
             "  - scope: how the whole team is performing right now\n",
             "- home page: Team overview\n"
+            "  - kind: State of affairs — the lead checks that nothing is wrong and leaves\n"
             "  - access rights: All Employees\n"
             "  - scope: how the whole team is performing right now\n",
         )
@@ -400,9 +415,11 @@ class TestValidateRequirementsDocAnalytics(unittest.TestCase):
         # 7.2 is a single page — more than one `home page:` block must be rejected.
         doc = VALID_DOC.replace(
             "- home page: Team overview\n"
+            "  - kind: State of affairs — the lead checks that nothing is wrong and leaves\n"
             "  - scope: how the whole team is performing right now\n"
             "  - widgets: metric — total tasks; metric — open tasks; metric — overdue tasks; metric — completed this month; metric — tasks due this week; chart — tasks by status (donut); chart — tasks by assignee (bar); chart — tasks created per week (column); chart — tasks by priority (bar); list — recent activity\n",
             "- home page: Team overview\n"
+            "  - kind: State of affairs — the lead checks that nothing is wrong and leaves\n"
             "  - scope: how the whole team is performing right now\n"
             "  - widgets: metric — total tasks; metric — open tasks; metric — overdue tasks; metric — completed this month; metric — tasks due this week; chart — tasks by status (donut); chart — tasks by assignee (bar); chart — tasks created per week (column); chart — tasks by priority (bar); list — recent activity\n\n"
             "- home page: Second page\n"

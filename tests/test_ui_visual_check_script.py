@@ -56,7 +56,10 @@ const element = (spec, host) => {
     scrollWidth: spec.sw ?? cw, scrollHeight: spec.sh ?? ch,
     innerText: spec.text || '',
     getAttribute: a => (a === 'element-name' ? (spec.name ?? null) : null),
-    getBoundingClientRect: () => rect(cw, spec.h),
+    getBoundingClientRect: () => {
+      const r = rect(cw, spec.h), x = spec.x ?? 0, y = spec.y ?? 0;
+      return Object.assign(r, { left: x, top: y, right: x + r.width, bottom: y + r.height });
+    },
     querySelectorAll: () => [],
     _cs: Object.assign({ visibility: 'visible', display: 'block', textOverflow: 'clip',
       overflowX: 'visible', overflowY: 'visible', getPropertyValue: p => props[p] ?? '' }, spec.cs || {}),
@@ -67,6 +70,7 @@ const element = (spec, host) => {
   for (const k of kids) k.parentElement = el;
   el.parentElement = null;
   el.firstElementChild = kids[0] || null;
+  el.children = kids;
   return el;
 };
 const cell = (w, cls = []) => ({
@@ -415,6 +419,44 @@ class SpacingTests(unittest.TestCase):
     def test_components_that_are_not_containers_are_left_to_the_platform(self):
         out = self.spacing(el("crt-input", "Name", props=padding("6px", "10px", "6px", "10px")))
         self.assertIn("0 spacing findings", out["spacing"])
+
+
+@unittest.skipIf(shutil.which("node") is None, "node is not on PATH")
+class IslandFillTests(unittest.TestCase):
+    # The share is taken inside the padding, so a compact tile with the island padding must pass.
+    CARD = {"background-color": "rgb(255, 255, 255)", "padding-top": "12px", "padding-bottom": "12px",
+            "padding-left": "16px", "padding-right": "16px"}
+
+    def tile(self, name, height, *leaves):
+        return el("crt-flex-container", name, cw=300, h=height, props=self.CARD, children=list(leaves))
+
+    def fill(self, *elements):
+        return run({"dom": {"elements": list(elements)}, "call": "__vcFill()", "as": "fill"},
+                   {"call": "__vcReport('Overview')", "as": "report"})
+
+    def test_a_compact_tile_fills_its_island(self):
+        out = self.fill(self.tile("OverdueTile", 72,
+            el("span", cw=268, h=16, x=16, y=12, text="Overdue invoices"),
+            el("span", cw=80, h=28, x=16, y=30, text="3")))
+        self.assertIn("1 islands measured, 0 under 50%", out["fill"])
+        self.assertIn("island fill every island at least half full", out["report"])
+
+    def test_a_tile_two_rows_high_for_one_line_is_mostly_empty(self):
+        out = self.fill(self.tile("OverdueTile", 136,
+            el("span", cw=268, h=16, x=16, y=12, text="Overdue invoices"),
+            el("span", cw=80, h=28, x=16, y=30, text="3")))
+        self.assertIn("MOSTLY EMPTY | OverdueTile (crt-flex-container) | island 300x136 px, content fills 39% "
+                      "(rows 44 of 112 px, width 268 of 268 px)", out["fill"])
+        self.assertIn("island fill OverdueTile (crt-flex-container) island 300x136 px", out["report"])
+
+    def test_a_short_label_in_a_wide_island_is_mostly_empty(self):
+        out = self.fill(self.tile("NotesIsland", 72, el("span", cw=60, h=40, x=16, y=16, text="Notes")))
+        self.assertIn("MOSTLY EMPTY | NotesIsland", out["fill"])
+
+    def test_a_container_that_draws_no_surface_is_not_an_island(self):
+        out = self.fill(el("crt-flex-container", "Row", cw=300, h=136,
+                           children=[el("span", cw=40, h=16, text="x")]))
+        self.assertIn("0 islands measured", out["fill"])
 
 
 @unittest.skipIf(shutil.which("node") is None, "node is not on PATH")
