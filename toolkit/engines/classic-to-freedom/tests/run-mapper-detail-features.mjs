@@ -383,7 +383,7 @@ export function runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_
   // AC 6 — a detail a vendor template layer declares is "inherited — decide"; one from the platform base is not.
   // A template layer above the clean seed that declares a change-log detail on the history tab.
   const layerSeed = (pkg, schema, detail) => [...CLEAN_SEED, { pkg, body: `define("${schema}",[],function(){return{details:{Log:{schemaName:"${detail}",entitySchemaName:"ChangeLog"}},diff:[{operation:"insert",name:"Log",parentName:"ChangesHistoryTab",propertyName:"items",values:{itemType:2}}]};});` }];
-  // `pkg` as get-classic-page-sources writes it on a real run: the bare package name (`Samarasoft.Logging`, `WorkOverride`).
+  // `pkg` as get-classic-page-sources writes it on a real run: the bare package name (`Vendor.Logging`, `DemoOverride`).
   const vendorSeed = layerSeed("Vendor.Logging", "BaseModulePageV2", "VendorLogDetail");
   const platformSeed = layerSeed("CrtUIPlatform7x", "BaseRecordPage", "PlatformLogDetail");
   const vendor = runMigration({ entity: "X", seed: vendorSeed, schemas: [{ pkg: "P", body: page("{}", "") }], planMeta: docPlanMeta, signals: FULL_SIGNALS });

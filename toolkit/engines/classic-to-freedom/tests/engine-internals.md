@@ -16,7 +16,7 @@ From this directory, `node run.mjs` runs the merge checks and `node run-mapper.m
 
 ## Golden result (merge — all checks green; `run.mjs` prints the live count)
 - **SupportUnit** (SupportCalendar + SupportService): entity=SupportUnit; 8 fields; 3 tabs; 3 details (incl. `SupportScheduleEmployeeDetail`); 4 rules (ParentSupportUnit/SupportWorkingDayType FILTRATION, Contact/Calendar Required); method `setName`.
-- **Contract** (9 layers): entity=Contract; 25 fields; 5 tabs; 14 details; 19 active rules; **removed** `State`(WorkContractsProcess), `Contact`+`ContractSumGroup`(WorkOverride); `Owner` FILTRATION + `Parent` Required (WorkContractsProcess); 71 methods.
+- **Contract** (9 layers): entity=Contract; 15 fields; 5 tabs; 8 details; 12 active rules; **removed** `State`(DemoContractsProcess), `Contact`+`ContractSumGroup`(DemoOverride); `Owner` FILTRATION + `Parent` Required (DemoContractsProcess); 41 methods.
 - **F1 (order):** layers are supplied in true dependency order (`HierarchyLevel` from the stand: 299<320<…<607). `mergeHierarchy` returns `warnings` (an op hit a missing item) and `unresolvedParents` (order/seed diagnostics).
 - **F2 (base seed):** `mergeHierarchy(schemas, {seedTemplate})` + the `_base/BaseModulePageV2_skeleton.js` fixture → base containers resolve (`unresolvedParents→0`), the base `ESNTab` tab appears, and the client tabs remain.
 
@@ -41,7 +41,7 @@ Reconstructing the effective page from 9 layers — which an LLM subagent estima
   - **`remove … properties` key audit.** The engine WARNS on a named key it does not model, so the
     honest question is which keys a real op may name. The harvested corpus cannot answer it — the line below records
     **zero** `remove`-with-`properties` ops in 130 bodies, and the one real occurrence known to us came from a run that
-    failed (`InternalRequestHRPage` clearing `labelConfig` on a `Requester…` lookup). So the audit was done the other
+    failed (`DemoRequestTypedPage` clearing `labelConfig` on a `Requester…` lookup). So the audit was done the other
     way round, inside the repo and re-checkable: enumerate every `values` key the engine **models on an item**
     (`normalizeDiffOp`) and diff it against the keys a `remove … properties` could **clear**. Two families were
     modelled-but-unclearable, which is the worst of the three states — the plan then reports a property the page no
@@ -125,7 +125,7 @@ Reconstructing the effective page from 9 layers — which an LLM subagent estima
     moves), so it stays alive and its parent is an unresolved parent — the F2 signal it is. A swept base child is
     `cascadeRemoved` and kept out of `removed[]`; a swept client child stays in `removed[]` under the container's
     remover, the same rule `replaySet` follows for the children of a replaced container. Real case: ContractPageV2 —
-    `SalesContracts` inserts `ContractSumGroup` and `ContractSumBlock` in it, `WorkOverride` removes the group.
+    `SalesContracts` inserts `ContractSumGroup` and `ContractSumBlock` in it, `DemoOverride` removes the group.
   - **Nested folds ignore `manifest.section`.** A mini-page, typed-page or child-page fold
     (`isMiniPage` / `formOnly` / `isChildPage`, one helper `isNestedFold` in designspec.mjs shared with migrate.mjs) is
     never a section scope — the root run owns the section and its list page. `get-classic-page-sources --schema-name

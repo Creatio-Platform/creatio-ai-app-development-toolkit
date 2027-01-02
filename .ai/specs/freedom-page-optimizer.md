@@ -30,7 +30,7 @@ and the write protocol; this document summarises them.
 | Base | `main` (PR #330 merged); no work on top of the integration branch. |
 | Analysis scope | Code (page + client modules) by this skill; UX/layout delegated to `creatio-ui-guidelines` by skill name. |
 | AC2 scope (2026-12-08, structural briefs 2026-12-10) | Offline results and report-only results carry no before/after code: offline mode yields findings and briefs only, report-only rules have no fix recipe. A live structural finding is a brief with no before/after code until its diff is materialized against the exact live targets (PR-E2). Recorded in the AC2 of ENG-108326; the plan §0 quotes it word for word. |
-| AC3 runtime-check gate (2026-12-08) | A page is written only when a runtime check is available: a form page with a runtime baseline. List pages are analysis-only until clio's `page-smoke` list-page mode ([ENG-109327](https://creatio.atlassian.net/browse/ENG-109327)); pages without a baseline stay analysis-only regardless. |
+| AC3 runtime-check gate (2026-12-08) | A page is written only when a runtime check is available: a form page with a runtime baseline. List pages are analysis-only until clio's `page-smoke` list-page mode (ENG-109327); pages without a baseline stay analysis-only regardless. |
 
 ## What exists to reuse
 

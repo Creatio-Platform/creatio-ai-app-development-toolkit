@@ -292,7 +292,7 @@ function placePageCodeRows(items, index) {
 // ONE SEAM THE ENGINE CAN CHECK RATHER THAN TRUST. A helper the plan folded under a caller says so in its own row
 // — `Handler — \`setContactInfo\` (ported with \`onContactChange\`)` — so "these two are one piece of work" is
 // machine-readable here, unlike the rest of the judgement a split records. It is also the seam the row-count
-// slicer actually got wrong: it put `setInternalRequestInfo` in one task and `clearInternalRequestInfo`, folded
+// slicer actually got wrong: it put `setDemoRequestInfo` in one task and `clearDemoRequestInfo`, folded
 // under the same caller, in the next. A split that repeats that mistake is refused instead of merely regretted.
 const FOLDED = /^Handler — `([^`]+)` \(ported with `([^`]+)`\)/;
 const CALLER = /^Handler — `([^`]+)`\s*$/;

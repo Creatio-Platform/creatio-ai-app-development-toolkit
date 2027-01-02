@@ -278,8 +278,8 @@ function writeScan(sessionId, scan) {
 // separator and drive colon with a dash.
 function slugForCwd(cwd) {
 	// Measured against the real directories under ~/.claude/projects on the machine this was written
-	// on: a cwd of `C:\Users\y.lypnytskyi\improve analytics` lives in
-	// `C--Users-y-lypnytskyi-improve-analytics`. Replacing only separators left the dot in a username
+	// on: a cwd of `C:\Users\j.doe\improve analytics` lives in
+	// `C--Users-j-doe-improve-analytics`. Replacing only separators left the dot in a username
 	// and the space in a folder name, producing a path that does not exist — so the fallback silently
 	// found no transcript, which is the only situation the fallback exists for.
 	return String(cwd || process.cwd()).replace(/[^A-Za-z0-9]/g, '-');

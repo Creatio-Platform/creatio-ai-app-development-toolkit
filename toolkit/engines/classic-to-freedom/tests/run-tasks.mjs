@@ -7172,7 +7172,7 @@ console.log("\n===== the hand-off readers: planApprovalLine / worklogRoute =====
       }
       return out + line.slice(at);
     };
-    const filled = block.replace("<user>", "Kamil").replaceAll("plan-<hash>", V).split("\n").map(fillPlaceholders).join("\n");
+    const filled = block.replace("<user>", "Jane Doe").replaceAll("plan-<hash>", V).split("\n").map(fillPlaceholders).join("\n");
     check("planApprovalLine: the decisions.md TEMPLATE entry, filled in, is an approval of that version",
       () => block.includes("Plan version:") && planApprovalLine(filled, V) === `Plan version: ${V}`,
       () => ({ block, filled, got: planApprovalLine(filled, V) }));
@@ -7645,8 +7645,8 @@ const decideFixtureB = (label, md = null) => {
 };
 
 {
-  const decisionsMap = () => new Map([["D13", "descope the typed forms — Marharyta 2026-09-21"],
-    ["D19", "defer dashboards to the next phase — Kateryna 2026-09-22"]]);
+  const decisionsMap = () => new Map([["D13", "descope the typed forms — Jane Doe 2026-09-21"],
+    ["D19", "defer dashboards to the next phase — Jane Doe 2026-09-22"]]);
 
   // ---- --decide refuses when D<N> does not resolve ---------------------------------------------------------
   {
@@ -8454,7 +8454,7 @@ console.log("\n===== --decide / --revoke CLI parser (spawnSync) =====");
     const t = planTaskOf(set.tasks, { minRows: 3 });
     if (t) {
       // Rows 1-2 hand-typed `built` (a builder's mark) with NO dispatch record; row 3 `not-built` so the
-      // task is `partial` (settled) and the dispatch gate audits it — the state Marharyta reproduced.
+      // task is `partial` (settled) and the dispatch gate audits it.
       const fp = path.join(dir, t.file);
       let text = fs.readFileSync(fp, "utf8");
       text = setOutcome(setOutcome(setOutcome(text, 1, "built"), 2, "built"), 3, "not-built — needs-decision");
@@ -9855,7 +9855,7 @@ check("identity: every other machine-checked row keeps the plain `--verify (<kin
 // between tasks — never when a cell's wording does. Recomputing the set twice inside one
 // run would be trivially equal and prove nothing; a literal is what actually catches a future edit that lets the
 // rendered cell leak into the digest.
-const ROWS_DIGESTS_BASE = JSON.parse(fs.readFileSync(path.join(DIR, "fixtures", "applicants-recorded", "rows-digests.base.json"), "utf8"));
+const ROWS_DIGESTS_BASE = JSON.parse(fs.readFileSync(path.join(DIR, "fixtures", "identity-by-binding", "rows-digests.base.json"), "utf8"));
 check("identity digest guard: rendering the identity condition does NOT move any task's `rowsDigest` — the digest reads"
   + " the SOURCE rows, so a `done` task cannot read as drifted (and be re-dispatched into a live migration)"
   + " because a cell's wording improved. Pinned as literals.",
@@ -13019,8 +13019,8 @@ console.log("\n===== object-wide changes: asked before the build, flagged when u
   }
 
   const approving = `${decisionsText}\n## D48 — Keep the three extra rules on DemoLine\n- Kind: answer\n- Decided by: user\n`
-    + "- Asked: Three entity rules on DemoLine are not in the plan (InternalRequest filter, Customer required, Order read-only). Keep them?\n"
-    + "- Quote: \"keep all three\"\n- Approves: `entity-rule:DemoLine.InternalRequest`, `entity-rule:DemoLine.Customer`, `entity-rule:DemoLine.Order`\n"
+    + "- Asked: Three entity rules on DemoLine are not in the plan (DemoRequest filter, Customer required, Order read-only). Keep them?\n"
+    + "- Quote: \"keep all three\"\n- Approves: `entity-rule:DemoLine.DemoRequest`, `entity-rule:DemoLine.Customer`, `entity-rule:DemoLine.Order`\n"
     + "\n## D49 — DemoLine keeps its Classic edit card\n- Kind: answer\n- Decided by: user\n"
     + "- Asked: The related list will open the rebuilt DemoLine page while other entry points open the Classic card. Keep that?\n"
     + "- Quote: \"keep it, we switch later\"\n- Approves: `mixed-navigation:DemoLine`\n"
@@ -13028,7 +13028,7 @@ console.log("\n===== object-wide changes: asked before the build, flagged when u
   const approvedRecords = parseDecisionRecords(approving);
   const va = renderVerify(RUN, withRecords(approving), built);
   check("object-wide: a user's `Approves:` answer naming the object and the attribute a rule acts on accepts it — listed with its decision, no banner",
-    () => JSON.stringify(approvedObjectWide(approvedRecords)) === JSON.stringify({ "entity-rule:DemoLine.InternalRequest": "D48",
+    () => JSON.stringify(approvedObjectWide(approvedRecords)) === JSON.stringify({ "entity-rule:DemoLine.DemoRequest": "D48",
       "entity-rule:DemoLine.Customer": "D48", "entity-rule:DemoLine.Order": "D48", "mixed-navigation:DemoLine": "D49" })
       && va.objectWide.unplanned.every((u) => u.approvedBy === "D48") && !/that the plan does not list and no decision approves/.test(va.markdown),
     () => va.objectWide.unplanned);

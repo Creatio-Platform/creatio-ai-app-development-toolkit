@@ -1,0 +1,693 @@
+{
+ "viewConfig": {
+  "name": "Main",
+  "type": "crt.FlexContainer",
+  "direction": "column",
+  "items": [
+   {
+    "name": "MainHeader",
+    "type": "crt.FlexContainer",
+    "items": [
+     {
+      "name": "PageTitle",
+      "type": "crt.Label",
+      "caption": "$HeaderCaption"
+     },
+     {
+      "name": "SaveButton",
+      "type": "crt.Button",
+      "caption": "#ResourceString(SaveButton_caption)#",
+      "clicked": {
+       "request": "crt.SaveRecordRequest"
+      }
+     },
+     {
+      "name": "CloseButton",
+      "type": "crt.Button",
+      "caption": "#ResourceString(CloseButton_caption)#",
+      "clicked": {
+       "request": "crt.ClosePageRequest"
+      }
+     },
+     {
+      "name": "TagSelect",
+      "type": "crt.TagSelect",
+      "recordId": "$Id"
+     }
+    ]
+   },
+   {
+    "name": "ProgressBar",
+    "type": "crt.EntityStageProgressBar",
+    "entityName": "DemoStay",
+    "saveOnChange": true
+   },
+   {
+    "name": "CardContentWrapper",
+    "type": "crt.GridContainer",
+    "items": [
+     {
+      "name": "SideContainer",
+      "type": "crt.FlexContainer",
+      "items": [
+       {
+        "name": "SideAreaProfileContainer",
+        "type": "crt.GridContainer",
+        "items": [
+         {
+          "name": "Contact",
+          "type": "crt.ComboBox",
+          "label": "$Resources.Strings.PDS_Contact",
+          "control": "$PDS_Contact",
+          "labelPosition": "auto",
+          "layoutConfig": {
+           "column": 1,
+           "row": 1,
+           "colSpan": 1,
+           "rowSpan": 1
+          }
+         },
+         {
+          "name": "MobilePhone",
+          "type": "crt.PhoneInput",
+          "label": "$Resources.Strings.PDS_ContactMobilePhone",
+          "control": "$PDS_ContactMobilePhone",
+          "labelPosition": "auto",
+          "layoutConfig": {
+           "column": 1,
+           "row": 2,
+           "colSpan": 1,
+           "rowSpan": 1
+          }
+         },
+         {
+          "name": "Email",
+          "type": "crt.EmailInput",
+          "label": "$Resources.Strings.PDS_ContactEmail",
+          "control": "$PDS_ContactEmail",
+          "labelPosition": "auto",
+          "layoutConfig": {
+           "column": 1,
+           "row": 3,
+           "colSpan": 1,
+           "rowSpan": 1
+          }
+         },
+         {
+          "name": "Website",
+          "type": "crt.Input",
+          "label": "$Resources.Strings.PDS_ContactWebsite",
+          "control": "$PDS_ContactWebsite",
+          "labelPosition": "auto",
+          "layoutConfig": {
+           "column": 1,
+           "row": 4,
+           "colSpan": 1,
+           "rowSpan": 1
+          }
+         },
+         {
+          "name": "Room",
+          "type": "crt.ComboBox",
+          "label": "$Resources.Strings.PDS_Room",
+          "control": "$PDS_Room",
+          "labelPosition": "auto",
+          "layoutConfig": {
+           "column": 1,
+           "row": 5,
+           "colSpan": 1,
+           "rowSpan": 1
+          }
+         },
+         {
+          "name": "City",
+          "type": "crt.ComboBox",
+          "label": "$Resources.Strings.PDS_City",
+          "control": "$PDS_City",
+          "labelPosition": "auto",
+          "layoutConfig": {
+           "column": 1,
+           "row": 6,
+           "colSpan": 1,
+           "rowSpan": 1
+          }
+         },
+         {
+          "name": "GuestLevel",
+          "type": "crt.ComboBox",
+          "label": "$Resources.Strings.PDS_GuestLevel",
+          "control": "$PDS_GuestLevel",
+          "labelPosition": "auto",
+          "layoutConfig": {
+           "column": 1,
+           "row": 7,
+           "colSpan": 1,
+           "rowSpan": 1
+          }
+         },
+         {
+          "name": "Region",
+          "type": "crt.ComboBox",
+          "label": "$Resources.Strings.PDS_Region",
+          "control": "$PDS_Region",
+          "labelPosition": "auto",
+          "layoutConfig": {
+           "column": 1,
+           "row": 8,
+           "colSpan": 1,
+           "rowSpan": 1
+          }
+         },
+         {
+          "name": "Tariff",
+          "type": "crt.ComboBox",
+          "label": "$Resources.Strings.PDS_Tariff",
+          "control": "$PDS_Tariff",
+          "labelPosition": "auto",
+          "layoutConfig": {
+           "column": 1,
+           "row": 9,
+           "colSpan": 1,
+           "rowSpan": 1
+          }
+         }
+        ]
+       },
+       {
+        "name": "BookingContainer",
+        "type": "crt.GridContainer",
+        "items": [
+         {
+          "name": "Booking",
+          "type": "crt.ComboBox",
+          "label": "$Resources.Strings.PDS_Booking",
+          "control": "$PDS_Booking",
+          "labelPosition": "auto",
+          "layoutConfig": {
+           "column": 1,
+           "row": 1,
+           "colSpan": 1,
+           "rowSpan": 1
+          }
+         },
+         {
+          "name": "Building",
+          "type": "crt.ComboBox",
+          "label": "$Resources.Strings.PDS_BookingBuilding",
+          "control": "$PDS_BookingBuilding",
+          "labelPosition": "auto",
+          "layoutConfig": {
+           "column": 1,
+           "row": 2,
+           "colSpan": 1,
+           "rowSpan": 1
+          }
+         },
+         {
+          "name": "Floor",
+          "type": "crt.ComboBox",
+          "label": "$Resources.Strings.PDS_BookingFloor",
+          "control": "$PDS_BookingFloor",
+          "labelPosition": "auto",
+          "layoutConfig": {
+           "column": 1,
+           "row": 3,
+           "colSpan": 1,
+           "rowSpan": 1
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Tabs",
+      "type": "crt.TabPanel",
+      "items": [
+       {
+        "name": "GeneralInfoTab",
+        "type": "crt.TabContainer",
+        "caption": "#ResourceString(GeneralInfoTab_caption)#",
+        "items": [
+         {
+          "name": "GeneralInfoTabContainer",
+          "type": "crt.GridContainer",
+          "items": [
+           {
+            "name": "Owner",
+            "type": "crt.ComboBox",
+            "label": "$Resources.Strings.PDS_Owner",
+            "control": "$PDS_Owner",
+            "labelPosition": "auto",
+            "layoutConfig": {
+             "column": 1,
+             "row": 1,
+             "colSpan": 1,
+             "rowSpan": 1
+            }
+           },
+           {
+            "name": "Channel",
+            "type": "crt.ComboBox",
+            "label": "$Resources.Strings.PDS_Channel",
+            "control": "$PDS_Channel",
+            "labelPosition": "auto",
+            "layoutConfig": {
+             "column": 1,
+             "row": 2,
+             "colSpan": 1,
+             "rowSpan": 1
+            }
+           },
+           {
+            "name": "DepositAmount",
+            "type": "crt.NumberInput",
+            "label": "$Resources.Strings.PDS_DepositAmount",
+            "control": "$PDS_DepositAmount",
+            "labelPosition": "auto",
+            "layoutConfig": {
+             "column": 1,
+             "row": 3,
+             "colSpan": 1,
+             "rowSpan": 1
+            }
+           },
+           {
+            "name": "TotalAmount",
+            "type": "crt.NumberInput",
+            "label": "$Resources.Strings.PDS_TotalAmount",
+            "control": "$PDS_TotalAmount",
+            "labelPosition": "auto",
+            "layoutConfig": {
+             "column": 1,
+             "row": 4,
+             "colSpan": 1,
+             "rowSpan": 1
+            }
+           },
+           {
+            "name": "PreviousRoom",
+            "type": "crt.ComboBox",
+            "label": "$Resources.Strings.PDS_PreviousRoom",
+            "control": "$PDS_PreviousRoom",
+            "labelPosition": "auto",
+            "layoutConfig": {
+             "column": 1,
+             "row": 5,
+             "colSpan": 1,
+             "rowSpan": 1
+            }
+           },
+           {
+            "name": "Host",
+            "type": "crt.ComboBox",
+            "label": "$Resources.Strings.PDS_Host",
+            "control": "$PDS_Host",
+            "labelPosition": "auto",
+            "layoutConfig": {
+             "column": 1,
+             "row": 6,
+             "colSpan": 1,
+             "rowSpan": 1
+            }
+           },
+           {
+            "name": "CancelReason",
+            "type": "crt.ComboBox",
+            "label": "$Resources.Strings.PDS_CancelReason",
+            "control": "$PDS_CancelReason",
+            "labelPosition": "auto",
+            "layoutConfig": {
+             "column": 1,
+             "row": 7,
+             "colSpan": 1,
+             "rowSpan": 1
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "name": "HistoryTab",
+        "type": "crt.TabContainer",
+        "caption": "#ResourceString(HistoryTab_caption)#",
+        "items": [
+         {
+          "name": "TasksPanel",
+          "type": "crt.ExpansionPanel",
+          "title": "#ResourceString(TasksPanel_title)#",
+          "tools": [
+           {
+            "name": "TasksPanel_toolbar",
+            "type": "crt.GridContainer",
+            "items": [
+             {
+              "name": "TasksAddButton",
+              "type": "crt.Button",
+              "caption": "#ResourceString(TasksAddButton_caption)#",
+              "clicked": {
+               "request": "crt.CreateRecordRequest",
+               "params": {
+                "entityName": "Activity",
+                "defaultValues": [
+                 {
+                  "attributeName": "DemoStay",
+                  "value": "$Id"
+                 }
+                ]
+               }
+              }
+             }
+            ]
+           }
+          ],
+          "items": [
+           {
+            "name": "TasksGrid",
+            "type": "crt.DataGrid",
+            "items": "$TasksGrid",
+            "primaryColumnName": "TasksGridDS_Id",
+            "columns": [
+             {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "code": "TasksGridDS_Title",
+              "caption": "#ResourceString(TasksGridDS_Title)#"
+             },
+             {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "code": "TasksGridDS_Owner",
+              "caption": "#ResourceString(TasksGridDS_Owner)#"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "businessRules": {
+  "count": 9,
+  "rules": [
+   {
+    "caption": "Cancel reason: make-required on the chosen value",
+    "name": "BusinessRule_a001112",
+    "enabled": true,
+    "condition": {
+     "logicalOperation": "AND",
+     "conditions": [
+      {
+       "leftExpression": {
+        "type": "AttributeValue",
+        "path": "PDS_Stage",
+        "uId": "00000000-0000-4000-8000-000000000101"
+       },
+       "comparisonType": "equal",
+       "rightExpression": {
+        "type": "Const",
+        "value": "00000000-0000-4000-8000-000000000102",
+        "uId": "00000000-0000-4000-8000-000000000103"
+       },
+       "uId": "00000000-0000-4000-8000-000000000104"
+      }
+     ]
+    },
+    "actions": [
+     {
+      "type": "make-required",
+      "items": [
+       "CancelReason"
+      ],
+      "uId": "00000000-0000-4000-8000-000000000105"
+     }
+    ]
+   },
+   {
+    "caption": "Cancel reason: make-optional on any other value",
+    "name": "BusinessRule_a002223",
+    "enabled": true,
+    "condition": {
+     "logicalOperation": "AND",
+     "conditions": [
+      {
+       "leftExpression": {
+        "type": "AttributeValue",
+        "path": "PDS_Stage",
+        "uId": "00000000-0000-4000-8000-000000000106"
+       },
+       "comparisonType": "not-equal",
+       "rightExpression": {
+        "type": "Const",
+        "value": "00000000-0000-4000-8000-000000000107",
+        "uId": "00000000-0000-4000-8000-000000000108"
+       },
+       "uId": "00000000-0000-4000-8000-000000000109"
+      }
+     ]
+    },
+    "actions": [
+     {
+      "type": "make-optional",
+      "items": [
+       "CancelReason"
+      ],
+      "uId": "00000000-0000-4000-8000-000000000110"
+     }
+    ]
+   },
+   {
+    "caption": "Booking: make-required on the chosen value",
+    "name": "BusinessRule_a003334",
+    "enabled": true,
+    "condition": {
+     "logicalOperation": "AND",
+     "conditions": [
+      {
+       "leftExpression": {
+        "type": "AttributeValue",
+        "path": "PDS_Stage",
+        "uId": "00000000-0000-4000-8000-000000000111"
+       },
+       "comparisonType": "equal",
+       "rightExpression": {
+        "type": "Const",
+        "value": "00000000-0000-4000-8000-000000000112",
+        "uId": "00000000-0000-4000-8000-000000000113"
+       },
+       "uId": "00000000-0000-4000-8000-000000000114"
+      }
+     ]
+    },
+    "actions": [
+     {
+      "type": "make-required",
+      "items": [
+       "Booking"
+      ],
+      "uId": "00000000-0000-4000-8000-000000000115"
+     }
+    ]
+   },
+   {
+    "caption": "Booking: make-optional on any other value",
+    "name": "BusinessRule_a004445",
+    "enabled": true,
+    "condition": {
+     "logicalOperation": "AND",
+     "conditions": [
+      {
+       "leftExpression": {
+        "type": "AttributeValue",
+        "path": "PDS_Stage",
+        "uId": "00000000-0000-4000-8000-000000000116"
+       },
+       "comparisonType": "not-equal",
+       "rightExpression": {
+        "type": "Const",
+        "value": "00000000-0000-4000-8000-000000000117",
+        "uId": "00000000-0000-4000-8000-000000000118"
+       },
+       "uId": "00000000-0000-4000-8000-000000000119"
+      }
+     ]
+    },
+    "actions": [
+     {
+      "type": "make-optional",
+      "items": [
+       "Booking"
+      ],
+      "uId": "00000000-0000-4000-8000-000000000120"
+     }
+    ]
+   },
+   {
+    "caption": "Host: show-element on the chosen value",
+    "name": "BusinessRule_a005556",
+    "enabled": true,
+    "condition": {
+     "logicalOperation": "AND",
+     "conditions": [
+      {
+       "leftExpression": {
+        "type": "AttributeValue",
+        "path": "PDS_Channel",
+        "uId": "00000000-0000-4000-8000-000000000121"
+       },
+       "comparisonType": "equal",
+       "rightExpression": {
+        "type": "Const",
+        "value": "00000000-0000-4000-8000-000000000122",
+        "uId": "00000000-0000-4000-8000-000000000123"
+       },
+       "uId": "00000000-0000-4000-8000-000000000124"
+      }
+     ]
+    },
+    "actions": [
+     {
+      "type": "show-element",
+      "items": [
+       "Host"
+      ],
+      "uId": "00000000-0000-4000-8000-000000000125"
+     }
+    ]
+   },
+   {
+    "caption": "Host: hide-element on any other value",
+    "name": "BusinessRule_a006667",
+    "enabled": true,
+    "condition": {
+     "logicalOperation": "AND",
+     "conditions": [
+      {
+       "leftExpression": {
+        "type": "AttributeValue",
+        "path": "PDS_Channel",
+        "uId": "00000000-0000-4000-8000-000000000126"
+       },
+       "comparisonType": "not-equal",
+       "rightExpression": {
+        "type": "Const",
+        "value": "00000000-0000-4000-8000-000000000127",
+        "uId": "00000000-0000-4000-8000-000000000128"
+       },
+       "uId": "00000000-0000-4000-8000-000000000129"
+      }
+     ]
+    },
+    "actions": [
+     {
+      "type": "hide-element",
+      "items": [
+       "Host"
+      ],
+      "uId": "00000000-0000-4000-8000-000000000130"
+     }
+    ]
+   },
+   {
+    "caption": "Guest level: make-required on the chosen value",
+    "name": "BusinessRule_a007778",
+    "enabled": true,
+    "condition": {
+     "logicalOperation": "AND",
+     "conditions": [
+      {
+       "leftExpression": {
+        "type": "AttributeValue",
+        "path": "PDS_Stage",
+        "uId": "00000000-0000-4000-8000-000000000131"
+       },
+       "comparisonType": "equal",
+       "rightExpression": {
+        "type": "Const",
+        "value": "00000000-0000-4000-8000-000000000132",
+        "uId": "00000000-0000-4000-8000-000000000133"
+       },
+       "uId": "00000000-0000-4000-8000-000000000134"
+      }
+     ]
+    },
+    "actions": [
+     {
+      "type": "make-required",
+      "items": [
+       "GuestLevel"
+      ],
+      "uId": "00000000-0000-4000-8000-000000000135"
+     }
+    ]
+   },
+   {
+    "caption": "Guest level: make-optional on any other value",
+    "name": "BusinessRule_a008889",
+    "enabled": true,
+    "condition": {
+     "logicalOperation": "AND",
+     "conditions": [
+      {
+       "leftExpression": {
+        "type": "AttributeValue",
+        "path": "PDS_Stage",
+        "uId": "00000000-0000-4000-8000-000000000136"
+       },
+       "comparisonType": "not-equal",
+       "rightExpression": {
+        "type": "Const",
+        "value": "00000000-0000-4000-8000-000000000137",
+        "uId": "00000000-0000-4000-8000-000000000138"
+       },
+       "uId": "00000000-0000-4000-8000-000000000139"
+      }
+     ]
+    },
+    "actions": [
+     {
+      "type": "make-optional",
+      "items": [
+       "GuestLevel"
+      ],
+      "uId": "00000000-0000-4000-8000-000000000140"
+     }
+    ]
+   },
+   {
+    "caption": "Room is always required",
+    "name": "BusinessRule_a00999a",
+    "enabled": true,
+    "condition": {
+     "logicalOperation": "AND",
+     "conditions": [
+      {
+       "leftExpression": {
+        "type": "AttributeValue",
+        "path": "PDS.Id",
+        "uId": "00000000-0000-4000-8000-000000000141"
+       },
+       "comparisonType": "is-filled-in",
+       "uId": "00000000-0000-4000-8000-000000000142"
+      }
+     ]
+    },
+    "actions": [
+     {
+      "type": "make-required",
+      "items": [
+       "Room"
+      ],
+      "uId": "00000000-0000-4000-8000-000000000143"
+     }
+    ]
+   }
+  ]
+ },
+ "entitySchemaName": "DemoStay",
+ "parentSchemaName": "PageWithTabsAndProgressBarTemplate"
+}

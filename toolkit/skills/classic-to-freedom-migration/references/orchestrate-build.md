@@ -847,7 +847,7 @@ you, decides the list.
 
 ```jsonc
 { "pages": { "main": { "viewConfig": <get-page bundle.viewConfig>, "packageName": "…", "parentSchemaName": "…", "schemaUId": "<page.schemaUId>", "schemaName": "<page.name — the result report names the page by it>", "handlers": <bundle.handlers — the handler rows are matched against it>, "viewModelConfig": <bundle.viewModelConfig — virtual-attribute rows are matched against its attributes>, "resources": <bundle.resources — a built tab's `#ResourceString(K)#` caption resolves through it> },
-             "child:InternalRequest": false },     // false = genuinely not built; key omitted = not checked
+             "child:DemoRequest": false },     // false = genuinely not built; key omitted = not checked
   "reachability": { "sectionRegistered": { "workplaces": 1, "names": ["<Workplace>"] }, "reuseBindings": false },   // a COUNT, not a flag — a registration only ADDS, so the row closes at exactly 1
   // "reachability" also holds "relatedPage:<Entity>": the get-related-page-addon response, verbatim — never a flag
   "evidence": { "<id>": { "referencePage": "…", "components": ["…"], "findings": ["…"], "findingsRaised": ["…"] } },  // merged from evidence.json — the engine wrote every id as a key; you fill VALUES, never keys

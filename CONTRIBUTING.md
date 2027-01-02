@@ -47,7 +47,7 @@ How it works:
 Security checklist (the same list is in the pull request template):
 
 - **Secrets:** no tokens, keys, passwords, certificates or connection strings, including in examples, fixtures, tests and docs. Placeholders only.
-- **Internal data:** no internal hostnames, URLs, tenant or customer names, ticket links, people's names or e-mail addresses, and no text copied from internal wikis or chats.
+- **Internal data:** no internal hostnames, URLs, tenant or customer names, ticket links, people's names or e-mail addresses, and no text copied from internal wikis or chats. `tests/test_internal_data.py` refuses known internal address shapes; test fixtures use hand-written `Demo` names, never code from an internal or customer site.
 - **Command execution:** every command a skill, hook or script runs is listed in the pull request description. Arguments from user input or from files are quoted or validated, and nothing is built by concatenating untrusted text into a shell command.
 - **Network calls:** every new host, URL, MCP server or download is listed and justified. Downloads are pinned to a version and verified by checksum, and nothing is fetched and executed in one step.
 - **Prompt-injection exposure:** text read from pages, files, tickets, logs or tool output is treated as data. No skill instruction lets that text choose a command, a path, a recipient or a permission, and destructive or outward-facing steps keep an explicit user confirmation.
