@@ -104,10 +104,10 @@ const classicStepLine = (s) => {
   const note = s.note ? ` (${cell(s.note)})` : "";
   return `- \`${cell(s.process)}\`${element} — ${s.text}${note}`;
 };
-// The steps that keep a Classic screen whatever the run does; nothing when none was found.
+// The steps that keep a Classic screen after the run; nothing when none was found.
 export function classicStepsSection(steps) {
   if (!steps?.length) return [];
   return ["", `## Process steps that stay Classic (${steps.length})`, "",
-    "These steps were found in the processes the run read. They are not migrated: no Freedom page replaces them.", "",
+    "These steps were found in the processes the run read. The migration of this page does not change them.", "",
     ...steps.map(classicStepLine)];
 }
