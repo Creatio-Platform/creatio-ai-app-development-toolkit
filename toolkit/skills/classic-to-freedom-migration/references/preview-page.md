@@ -15,20 +15,23 @@ The Freedom UI target is a **separate page**, not a mode of the add mini page:
 | Binding | the object's RelatedPage addon, root key `PreviewPageSchemaUId` = the preview page's UId |
 | Designer route | `#/PreviewPageDesigner/<uid>` |
 
-**Write the binding in the same RelatedPage addon write that carries the object's `Pages`.** The top RelatedPage
-addon layer replaces the lower layers whole, so a layer that carries only `PreviewPageSchemaUId` drops the object's
-form and mini pages. Copy the object's current `Pages` (and `TypeColumnUId`) into the target package's layer and add
-the key there. An empty value is written as `null`; leave the key out when the object has no preview page.
+**Bind it with `create-related-page-addon`** (clio 8.1.0.182 or later, through `clio-run`): pass the page as
+`preview-page-schema-name`. The call replaces the object's whole page set, so call `get-related-page-addon` first and
+send every entry and the type column back in the same write, under the argument names of the tool contract
+(`page-schema-uid`, `is-default`, …): clio 8.1.0.182 silently drops the camelCase names of the response.
+Every other RelatedPage write of the run (the add mini page's `+ New` binding, a typed page's route, a reused child
+list) leaves the preview arguments out, which keeps the binding. The other rules of these tools are in `get-guidance name=related-page-binding`.
 
-Before building, check that the stand has `BasePreviewPageTemplate` and that the RelatedPage addon tooling reads
-and writes `PreviewPageSchemaUId`. A stand without the template, or tooling that drops the key, is a blocker to
-report: do not build the page on another template and do not write the addon some other way.
+Confirm the binding row from a new `get-related-page-addon` read: `previewPageSchemaUId` is the preview page's UId and
+the object's pages are the ones read before the write.
 
-clio's RelatedPage tools do not carry the key: `get-related-page-addon` returns the pages and `type-column-uid`
-only, and `create-related-page-addon` takes `pages` and `type-column-uid` only and REPLACES the whole addon, so it
-can neither set `PreviewPageSchemaUId` nor keep one that is there. Until they carry it, report the binding row as
-blocked by the tooling, and treat every other RelatedPage write of the run (the add mini page's `+ New` binding, a
-typed page's route, a reused child list) as one that drops a preview binding the object already has.
+Before building, check that the stand has `BasePreviewPageTemplate` and that `get-tool-contract` lists
+`preview-page-schema-name` for `create-related-page-addon`. A stand without the template is a blocker to report: do not
+build the page on another template. With an older clio, ask the user to update it, and report the binding row as blocked
+until then; do not write the addon some other way.
+
+Creatio shows the card only with the feature `RecordPreviewOnHover` on, and it is off by default. Say so in the build
+report. Turn it on only with the user's yes: it affects every object that has a preview page.
 
 ## Discovery
 
