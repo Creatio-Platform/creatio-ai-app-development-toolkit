@@ -8,6 +8,26 @@ To cut a release: open a release preparation PR that adds a new `## X.Y.Z (date)
 
 ---
 
+## 2.0.1 (2027-01-04)
+
+![On Windows, the Toolkit finds clio.cmd first on PATH and starts it through cmd.exe for migration checks](https://raw.githubusercontent.com/Creatio-Platform/creatio-ai-app-development-toolkit/main/docs/assets/release-2.0.1-banner.png)
+
+**Migration checks can now start clio on Windows when a batch launcher comes first on PATH.**
+
+### 🔁 Classic → Freedom migration
+
+- **clio checks can run through a Windows batch launcher** ([#420](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/420)). When a host such as the AI Accelerator puts `clio.cmd` first on PATH, `migrate.mjs --verify` can start it for page and C# checks. Run diagnostics use the same launcher. A global install with `dotnet tool install clio -g` normally provides `clio.exe` and was unaffected.
+- **The migration connects the record preview page itself** ([#429](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/429)). When a migration builds the card that opens on hover, the skill now binds it to the object with clio and confirms the binding with a new read. Before, it reported this step as blocked. This needs clio 8.1.0.182 or later. Creatio shows the card only with the feature `RecordPreviewOnHover` on. The feature is off by default, and the skill turns it on only with your yes.
+- **The plan keeps page-close requests off completing buttons** ([#419](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/419)). If a Classic button completes some steps and only closes the page in others, the plan uses a separate exit. `--verify` flags a close request on a completing button, including one in a list of requests.
+
+### 🎨 Page design
+
+- **The naming check stands on its own** ([#418](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/418)). Item N-03 in `creatio-ui-guidelines` drops the reference to another skill and keeps the same rule for the primary display column. The portable set gets the fix too.
+
+### 🛠️ Developer tooling (CI and tests only)
+
+- **PyYAML 6.0.5** for CI and tests ([#406](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/406)).
+
 ## 2.0.0 (2026-12-29)
 
 ![One repository with a portable layer and a Toolkit layer; two packages built from it, a portable set of four skills with a SHA-512 and the full Toolkit with seventeen skills; and where each one goes: hosts that load skills on their own, and Claude Code, Codex, Cursor and GitHub Copilot CLI](https://raw.githubusercontent.com/Creatio-Platform/creatio-ai-app-development-toolkit/main/docs/assets/release-2.0.0-banner.png)
