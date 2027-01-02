@@ -17,6 +17,7 @@ To cut a release: open a release preparation PR that adds a new `## X.Y.Z (date)
 ### 🔁 Classic → Freedom migration
 
 - **clio checks can run through a Windows batch launcher** ([#420](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/420)). When a host such as the AI Accelerator puts `clio.cmd` first on PATH, `migrate.mjs --verify` can start it for page and C# checks. Run diagnostics use the same launcher. A global install with `dotnet tool install clio -g` normally provides `clio.exe` and was unaffected.
+- **The migration connects the record preview page itself** ([#429](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/429)). When a migration builds the card that opens on hover, the skill now binds it to the object with clio and confirms the binding with a new read. Before, it reported this step as blocked. This needs clio 8.1.0.182 or later. Creatio shows the card only with the feature `RecordPreviewOnHover` on. The feature is off by default, and the skill turns it on only with your yes.
 - **The plan keeps page-close requests off completing buttons** ([#419](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/419)). If a Classic button completes some steps and only closes the page in others, the plan uses a separate exit. `--verify` flags a close request on a completing button, including one in a list of requests.
 
 ### 🎨 Page design
