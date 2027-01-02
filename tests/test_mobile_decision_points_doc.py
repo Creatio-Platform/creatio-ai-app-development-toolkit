@@ -57,6 +57,38 @@ class MobileDecisionPointDocTests(unittest.TestCase):
         self.assertIn("**Applies per page, including step 8a follow-ups.**", plan)
         self.assertIn("never treat that acceptance as `approve-conversion-plan`", plan)
 
+    def test_a_custom_component_is_approved_on_its_own_before_its_first_file(self):
+        skill, reference = read(SKILL), read(REFERENCE)
+        point = section(reference, "### Decision point `approve-custom-component`")
+        self.assertIn("approving a conversion plan approves no custom component", skill)
+        self.assertIn("creating, building, publishing or placing that component", skill)
+        self.assertIn("When one fits, plan it and do not ask.", point)
+        self.assertIn("never later than the first file of the component", point)
+        self.assertIn("a refusal of clio that names a missing confirmation are not an answer", point)
+        self.assertIn("create, build, publish and place nothing", point)
+        self.assertIn("offer the closest built-in solution", point)
+        self.assertIn("**Record the answer** in the plan and in the report", point)
+
+    def test_a_custom_web_component_is_offered_a_mobile_one_instead_of_only_a_drop(self):
+        reference = read(REFERENCE)
+        self.assertIn("look for a built-in replacement first (read-only `get-component-info` with schema-type "
+                      "`mobile` and `workspace-path`)", reference)
+        self.assertIn("also offer a custom mobile component (decision point `approve-custom-component`)", reference)
+        self.assertIn("a built-in replacement, a custom mobile component (`approve-custom-component`), or", reference)
+        self.assertIn("Pass only the approved types in `confirm-custom-components`.", reference)
+
+    def test_the_workspace_is_named_for_every_page_with_a_custom_component(self):
+        reference = read(REFERENCE)
+        self.assertIn("a new or an existing one (step 8a", reference)
+        self.assertIn("always pass it to `validate-page`, `update-page` and `get-component-info`", reference)
+        self.assertIn("`update-page` and `validate-page` (with `workspace-path` when the page has a custom", reference)
+
+    def test_manifest_asks_for_every_custom_component(self):
+        points = {point["id"]: point for point in json.loads(MANIFEST.read_text(encoding="utf-8"))["decisionPoints"]}
+        self.assertEqual("choice", points["approve-custom-component"]["kind"])
+        self.assertEqual("per-item", points["approve-custom-component"]["repeat"])
+        self.assertEqual(["approve", "decline"], [o["id"] for o in points["approve-custom-component"]["options"]])
+
     def test_reference_keeps_the_registration_rules_and_decides_before_the_report(self):
         registration = section(read(REFERENCE), "### Decision point `approve-section-registration`")
         self.assertIn("that is the request, not approval of the registration plan", registration)

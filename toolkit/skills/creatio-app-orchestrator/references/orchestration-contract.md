@@ -302,6 +302,16 @@ Decision point `approve-business-plan`:
 - Host-mode plan hooks (e.g., `exit_plan_mode`, IDE plan-approval dialogs, system-injected approval popups) do not decide `approve-business-plan` on their own. The full 8-section BA-style Business Plan (plus the conditional `## 8. Portal section` when external access is in scope) must appear in the visible conversation body before the developer approves. A summary block inside a host approval dialog is not the Business Plan; clicking "approve" on such a summary does not record approval at `approve-business-plan`.
 - A file written to disk does not decide `approve-business-plan` either. Pointing the developer to a saved copy of the plan in lieu of presenting the full Business Plan inline is not approval; the visible conversation is the carrier.
 
+Decision point `approve-custom-component`:
+
+- Applies when a mobile page needs a component that no built-in mobile component covers, in every flow, targeted changes included. Look for a built-in component first (`get-component-info` with `schema-type: "mobile"`); when one fits, use it and do not ask.
+- Requires the developer to see the requirement, the built-in components considered and why each does not fit, and what a custom component costs: code to maintain, a build, properties that cannot be edited in Mobile Designer.
+- Decided only by the developer's explicit answer about this component. The request, an approved Business Plan, and a clio refusal that asks for a confirmation are not an answer, even in autonomous or pre-approved runs.
+- Before it is approved, do not scaffold, build, publish or place the component. After a refusal, offer a solution with built-in components or record the requirement as open.
+- Record the answer in the Technical Implementation Handoff, or in the conversation when the run has no plan: the component type, the page, and approved or declined. Name each approved component in the final summary.
+- After approval follow `get-guidance name=mobile-view-elements`, and pass only approved types in `confirm-custom-components`.
+- For a mobile page with a custom component, a new or an existing one, always pass `workspace-path` to `validate-page`, `update-page`, `sync-pages` and `get-component-info`: without it clio cannot check the component.
+
 When the decision points apply:
 
 - all app and feature requests require the `confirm-understanding` and `approve-business-plan` decision points, except targeted, implementation-ready changes

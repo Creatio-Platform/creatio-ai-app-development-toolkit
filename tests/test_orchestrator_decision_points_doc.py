@@ -1,5 +1,5 @@
 """The app orchestrator has no skill.json, so no build check sees its decision points. These checks pin the
-two ids and their approval rules where the agent reads them."""
+ids and their approval rules where the agent reads them."""
 
 import re
 import unittest
@@ -8,8 +8,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md"
 CONTRACT = ROOT / "toolkit/skills/creatio-app-orchestrator/references/orchestration-contract.md"
+REQUIREMENTS = ROOT / "toolkit/skills/creatio-app-orchestrator/references/requirements-gathering.md"
 MIRROR = ROOT / "rules/creatio-app-orchestrator.mdc"
-POINTS = ("confirm-understanding", "approve-business-plan")
+POINTS = ("confirm-understanding", "approve-business-plan", "approve-custom-component")
 
 
 def read(path):
@@ -18,7 +19,7 @@ def read(path):
 
 class OrchestratorDecisionPointDocTests(unittest.TestCase):
 
-    def test_skill_contract_and_mirror_name_both_decision_points(self):
+    def test_skill_contract_and_mirror_name_every_decision_point(self):
         for path in (SKILL, CONTRACT, MIRROR):
             text = read(path)
             for point in POINTS:
@@ -49,6 +50,35 @@ class OrchestratorDecisionPointDocTests(unittest.TestCase):
         self.assertIn(
             "Wait for the developer's explicit approval of the Business Plan (decision point `approve-business-plan`).",
             contract)
+
+    def test_contract_leaves_a_custom_mobile_component_to_the_developer(self):
+        contract = read(CONTRACT)
+        point = contract[contract.index("Decision point `approve-custom-component`:"):
+                         contract.index("When the decision points apply:")]
+        for rule in ("when one fits, use it and do not ask",
+                     "the built-in components considered and why each does not fit",
+                     "Decided only by the developer's explicit answer about this component.",
+                     "a clio refusal that asks for a confirmation are not an answer, even in autonomous or pre-approved runs",
+                     "Before it is approved, do not scaffold, build, publish or place the component.",
+                     "After a refusal, offer a solution with built-in components",
+                     "Record the answer in the Technical Implementation Handoff",
+                     "Name each approved component in the final summary.",
+                     "always pass `workspace-path` to `validate-page`, `update-page`, `sync-pages` and `get-component-info`",
+                     "pass only approved types in `confirm-custom-components`"):
+            self.assertIn(rule, point)
+
+    def test_skill_and_mirror_ask_before_the_first_file_of_a_custom_component(self):
+        for path in (SKILL, MIRROR):
+            text = read(path)
+            self.assertIn("Use a built-in mobile component whenever one fits.", text, path.name)
+            self.assertIn("before you create any file of the component", text, path.name)
+            self.assertIn("name its cost in the question: code to maintain, a build, properties that cannot be edited in Mobile Designer", text, path.name)
+            self.assertIn("without an explicit yes do not scaffold, build, publish or place it", text, path.name)
+
+    def test_requirements_name_the_mobile_guide_and_the_decision_point(self):
+        requirements = read(REQUIREMENTS)
+        self.assertIn("is in `get-guidance name=mobile-page-modification`", requirements)
+        self.assertIn("decision point `approve-custom-component`", requirements)
 
 
 if __name__ == "__main__":

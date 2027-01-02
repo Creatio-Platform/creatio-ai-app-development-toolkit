@@ -156,9 +156,11 @@ NOTHING to Creatio. Persistence happens only after the developer approves at `ap
    list"*, *"checkbox → toggle"*), what is unsupported / will be dropped, what needs a decision, the
    recommended mobile template, and the section/workplace registration intent. For each unsupported /
    manual-decision item use this message shape: *"Component X is not supported in Freedom UI Mobile
-   Designer. Recommended action: replace it with Y, or configure this part manually."* Keep
-   decisions at the level of *what to do* (replace with Y / do manually / skip) — do NOT resolve
-   `crt.List` `itemLayout` columns, `mobileContracts`, or `get-component-info` here; that happens
+   Designer. Recommended action: replace it with Y, or configure this part manually."* For a custom web component
+   look for a built-in replacement first (read-only `get-component-info` with schema-type `mobile` and `workspace-path`); with none,
+   also offer a custom mobile component (decision point `approve-custom-component`). Keep
+   decisions at the level of *what to do* (replace with Y / do manually / skip) — apart from that lookup, do NOT
+   resolve `crt.List` `itemLayout` columns, `mobileContracts`, or `get-component-info` here; that happens
    only after approval (step 7).
 5. **Present the conversion plan (preview/summary)** — the plain-language plan (see "Conversion plan"
    below). No JSON, no page body, no per-property detail. Read-only; nothing is persisted yet.
@@ -209,6 +211,12 @@ NOTHING to Creatio. Persistence happens only after the developer approves at `ap
      list-row, tabbed-page ordering, adaptive-layout, tab-body/Area, normalization, and data-section-diff
      details all live in the article. Persist the body and data sections with `update-page` (always with
      `target-schema-uid=<create-page schemaUId>`, per the create-page step).
+   - **Custom mobile component** — only for a component the developer approved at `approve-custom-component`:
+     read clio `get-guidance` with name `mobile-view-elements` and follow it to build, deliver and place the
+     component. Pass only the approved types in `confirm-custom-components`.
+   - **`workspace-path`** — for a mobile page with a custom component, a new or an existing one (step 8a
+     included), always pass it to `validate-page`, `update-page` and `get-component-info`: without it clio
+     cannot check the component.
    - Run `validate-page` and resolve findings before treating the page as done (undeclared bindings, a
      lookup-path attribute missing its `type`, a field missing its caption `label`). It is the backstop
      that blocks the save when a required property was dropped — the article details what it enforces.
@@ -299,7 +307,8 @@ NOTHING to Creatio. Persistence happens only after the developer approves at `ap
      another `web-page`-kind request, or a `paramMap` entry for `schemaName`, resolve the actual target
      param from that rule instead of assuming `schemaName`. This is a point patch of one param on the
      binding already sitting there, not a clone-and-swap of a saved snapshot — there is no `originalBinding`
-     field to clone. Then `update-page` and `validate-page`.
+     field to clone. Then `update-page` and `validate-page` (with `workspace-path` when the page has a custom
+     component, as in step 7).
      This is itself a write to an ALREADY-converted page, whose own `approve-conversion-plan` was decided when
      it was converted, so it needs no new one: `convert-missing-pages` shows the pages that point at each
      target and get repointed, and accepting a candidate (and, at step 2a, reusing its existing page)
@@ -348,6 +357,21 @@ does not run until the developer approves here. The decision is scoped to a sing
   any individual page's plan; never treat that acceptance as `approve-conversion-plan` for the pages
   that follow.
 
+### Decision point `approve-custom-component`
+
+A custom web component does not run on mobile, and a mobile one is code the developer has to maintain, so the
+developer decides on each one.
+
+- **Built-in first.** Ask only when no component of `get-component-info` with schema-type `mobile` fits. When one
+  fits, plan it and do not ask.
+- **Ask with the plan or after it, never later than the first file of the component.** Show the requirement, the
+  built-in components considered and why each does not fit, and the cost: code to maintain, a build, properties that
+  cannot be edited in Mobile Designer.
+- **Only the developer decides.** The task message, an approved conversion plan and a refusal of clio that names a
+  missing confirmation are not an answer. Without an answer, or after **Do without it**, create, build, publish and
+  place nothing: offer the closest built-in solution, or leave the part out and say so in the report.
+- **Record the answer** in the plan and in the report: the component type, the page, and approved or declined.
+
 ### Decision point `approve-section-registration`
 
 Registering the converted page as a mobile section is a SEPARATE, opt-in decision the developer must
@@ -391,7 +415,9 @@ Show a SHORT, plain-language plan — no JSON, no page body, no per-property det
   *"checkbox → toggle"*.
 - **What is NOT supported / will be dropped** — e.g. Dashboards, Summaries, bulk actions. State it
   explicitly (this bucket takes the step-4 message shape).
-- **Needs a decision** (`requiresManualDecision`) — the items awaiting the developer's call.
+- **Needs a decision** (`requiresManualDecision`) — the items awaiting the developer's call. For a custom web
+  component name the options: a built-in replacement, a custom mobile component (`approve-custom-component`), or
+  leaving it out.
 - **Missing target pages** — from `guide.requestConversions.missingTargetPages`: clio deduplicates this
   list itself across BOTH `web-page` and `entity-default-mobile-page` targets, so list it as reported, one
   row per distinct target with the buttons/requests that reference it (`references[]`). Head the
